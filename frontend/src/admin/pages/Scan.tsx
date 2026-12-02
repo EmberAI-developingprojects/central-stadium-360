@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { PageHeader } from "../components/Form";
 import { timeText } from "../lib/dates";
 import jsQR from "jsqr";
 import type { KioskEvent, KioskScanResult, ScanVerdict } from "@cs360/shared";
@@ -10,7 +12,6 @@ import {
   ADMIN_BTN_SM_CLS,
   ADMIN_FIELD_CLS,
   ADMIN_FILTERS_CLS,
-  ADMIN_PAGE_HEADER_CLS,
 } from "../_adminStyles";
 
 const MAX_SCAN_EDGE = 640;
@@ -25,7 +26,7 @@ const VERDICTS: Record<ScanVerdict, { title: string; tone: Tone }> = {
   already_used: { title: "Өмнө нь орсон тасалбар", tone: "warn" },
   voided: { title: "Хүчингүй тасалбар", tone: "bad" },
   not_found: { title: "Тасалбар олдсонгүй", tone: "bad" },
-  wrong_event: { title: "Өөр арга хэмжээний тасалбар", tone: "bad" },
+  wrong_event: { title: "Өөр арга хэмжээ эсвэл мөсөн гулгуурын тасалбар", tone: "bad" },
 };
 
 const TONE_CLS: Record<Tone, string> = {
@@ -336,16 +337,19 @@ export default function Scan() {
     [history],
   );
 
+  // On a phone the result sits under the camera: bring it into view.
+  const verdictRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    verdictRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [panel]);
+
   return (
     <>
-      <div className={ADMIN_PAGE_HEADER_CLS}>
-        <div>
-          <h2>Тасалбар шалгах</h2>
-          <p>
-            Хаалган дээр тасалбарын QR кодыг уншуулна. Нэг тасалбараар нэг л удаа орно. Мөсөн гулгуурын тасалбарыг «Мөсөн гулгуур» хэсгээс уншуулна.
-          </p>
-        </div>
-      </div>
+      <PageHeader title="Тасалбар шалгах" lead="Хаалган дээр тасалбарын QR кодыг уншуулна. Нэг тасалбараар нэг л удаа орно.">
+        <Link to="/scanner/scan" className={ADMIN_BTN_CLS}>
+          Мөсөн гулгуур уншуулах
+        </Link>
+      </PageHeader>
 
       <div className={ADMIN_FILTERS_CLS}>
         <select
@@ -360,25 +364,6 @@ export default function Scan() {
             </option>
           ))}
         </select>
-
-        {camera === "running" ? (
-          <button
-            type="button"
-            onClick={stopCamera}
-            className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_GHOST_CLS}`}
-          >
-            Камер унтраах
-          </button>
-        ) : (
-          <button
-            type="button"
-            disabled={camera === "starting"}
-            onClick={() => void startCamera()}
-            className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_PRIMARY_CLS}`}
-          >
-            {camera === "starting" ? "Камер асааж байна…" : "Камер асаах"}
-          </button>
-        )}
 
         {history.length > 0 && (
           <span className="text-[12px] text-zinc-500 ml-auto tabular-nums">
@@ -395,73 +380,71 @@ export default function Scan() {
         )}
       </div>
 
-      <div className="grid gap-4 [grid-template-columns:minmax(0,1fr)_320px] max-[1100px]:[grid-template-columns:minmax(0,1fr)]">
-        <div className="flex flex-col gap-4 min-w-0">
-          <VerdictBanner panel={panel} busy={busy} />
-
-          <div className="bg-white border border-[#ececef] rounded-xl overflow-hidden">
-            <div className="relative bg-zinc-950 aspect-[16/10] max-[640px]:aspect-[3/4] max-[640px]:max-h-[58vh]">
-              <video
-                ref={videoRef}
-                playsInline
-                muted
-                autoPlay
-                className={`h-full w-full object-cover ${
-                  camera === "running" ? "" : "invisible"
-                }`}
-              />
-
-              {camera === "running" ? (
-                <div className="pointer-events-none absolute inset-0">
-                  <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 aspect-square h-[62%] max-w-[80%] rounded-2xl border-2 border-white/80 shadow-[0_0_0_9999px_rgba(0,0,0,.35)] max-[640px]:h-[52%]" />
-                  <div className="absolute inset-x-0 bottom-3 flex justify-center px-4 max-[640px]:bottom-4 max-[640px]:px-3">
-                    <span className="rounded-full bg-black/60 px-3 py-1 text-center text-[12px] text-white max-[640px]:px-3.5 max-[640px]:py-1.5 max-[640px]:text-[13px]">
-                      {busy ? "Шалгаж байна…" : "QR кодыг хүрээнд байрлуулна уу"}
-                    </span>
-                  </div>
+      <div className="grid items-start gap-5 grid-cols-[minmax(0,480px)_minmax(0,1fr)] max-[980px]:grid-cols-1">
+        <div className="min-w-0">
+          <div className="relative w-full overflow-hidden rounded-xl border border-[#e6e8ee] bg-[#f1f3f8] aspect-square">
+            <video
+              ref={videoRef}
+              playsInline
+              muted
+              autoPlay
+              className={`absolute inset-0 h-full w-full object-cover ${camera === "running" ? "" : "invisible"}`}
+            />
+            {camera === "running" ? (
+              <div className="pointer-events-none absolute inset-0">
+                <div className="absolute inset-[16%] rounded-2xl border-[3px] border-white shadow-[0_0_0_9999px_rgba(0,0,0,.35)]" />
+                <div className="absolute inset-x-0 bottom-4 flex justify-center px-4">
+                  <span className="rounded-full bg-black/65 px-3.5 py-1.5 text-center text-[13px] text-white">
+                    {busy ? "Шалгаж байна…" : "QR кодыг хүрээн дотор барина"}
+                  </span>
                 </div>
-              ) : (
-                <div className="absolute inset-0 grid place-items-center px-6 text-center max-[640px]:px-5">
-                  <div className="flex flex-col items-center gap-3">
-                    <svg
-                      width="34"
-                      height="34"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.6"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      className="text-zinc-500"
-                      aria-hidden="true"
-                    >
-                      <path d="M3 8V5a2 2 0 0 1 2-2h3" />
-                      <path d="M16 3h3a2 2 0 0 1 2 2v3" />
-                      <path d="M21 16v3a2 2 0 0 1-2 2h-3" />
-                      <path d="M8 21H5a2 2 0 0 1-2-2v-3" />
-                      <rect x="7" y="7" width="10" height="10" rx="2" />
-                    </svg>
-                    <p className="m-0 text-[13.5px] text-zinc-400 max-w-[320px] max-[640px]:text-[14px]">
-                      {camera === "starting"
-                        ? "Камер асааж байна. Хөтчийн асуултад «Зөвшөөрөх» гэж хариулна уу."
-                        : "«Камер асаах» дарж тасалбарын QR кодыг уншуулна уу."}
-                    </p>
-                  </div>
+              </div>
+            ) : (
+              <div className="absolute inset-0 grid place-items-center p-6 text-center">
+                <div className="flex flex-col items-center gap-4">
+                  <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="text-[#2230C6]" aria-hidden="true">
+                    <path d="M3 8V5a2 2 0 0 1 2-2h3" />
+                    <path d="M16 3h3a2 2 0 0 1 2 2v3" />
+                    <path d="M21 16v3a2 2 0 0 1-2 2h-3" />
+                    <path d="M8 21H5a2 2 0 0 1-2-2v-3" />
+                    <rect x="7" y="7" width="10" height="10" rx="2" />
+                  </svg>
+                  <button
+                    type="button"
+                    disabled={camera === "starting"}
+                    onClick={() => void startCamera()}
+                    className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_PRIMARY_CLS} !h-12 !px-6 !text-[15px]`}
+                  >
+                    {camera === "starting" ? "Камер асааж байна…" : "Камер асаах"}
+                  </button>
+                  {camera === "starting" && (
+                    <p className="m-0 max-w-[260px] text-[13.5px] text-zinc-600">Хөтөч зөвшөөрөл асуувал «Зөвшөөрөх» дарна.</p>
+                  )}
                 </div>
-              )}
-            </div>
-
-            {cameraError && (
-              <div className="border-t border-[#ececef] bg-red-50 px-5 py-3.5 text-[13px] leading-[1.5] text-red-800 max-[640px]:px-4 max-[640px]:break-words">
-                {cameraError}
               </div>
             )}
           </div>
+          {camera === "running" && (
+            <button type="button" onClick={stopCamera} className={`${ADMIN_BTN_CLS} mt-3 max-[980px]:w-full`}>
+              Камер унтраах
+            </button>
+          )}
+          {cameraError && (
+            <p role="alert" className="m-0 mt-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-[13.5px] leading-[1.5] text-red-800 [overflow-wrap:anywhere]">
+              {cameraError}
+            </p>
+          )}
+        </div>
 
-          <div className="bg-white border border-[#ececef] rounded-xl p-5 max-[640px]:p-4">
-            <div className="text-[12px] text-zinc-500 font-medium mb-3">
-              Код бичиж шалгах
+        <div className="flex min-w-0 flex-col gap-5">
+          {panel && (
+            <div ref={verdictRef} className="scroll-mb-4">
+              <VerdictBanner panel={panel} busy={busy} />
             </div>
+          )}
+
+          <div className="rounded-xl border border-[#e6e8ee] bg-white p-5 max-[640px]:p-4">
+            <div className="mb-3 text-[16px] font-semibold text-zinc-900">Код бичиж шалгах</div>
             <div className={`${ADMIN_FIELD_CLS} !flex-row !items-center gap-2`}>
               <input
                 type="text"
@@ -493,16 +476,16 @@ export default function Scan() {
               бичиж шалгана.
             </p>
           </div>
-        </div>
 
-        <ScanHistory entries={history} onClear={() => setHistory([])} />
+          <ScanHistory entries={history} onClear={() => setHistory([])} />
+        </div>
       </div>
     </>
   );
 }
 
-function VerdictBanner({ panel, busy }: { panel: Panel; busy: boolean }) {
-  if (panel?.kind === "error") {
+function VerdictBanner({ panel, busy }: { panel: NonNullable<Panel>; busy: boolean }) {
+  if (panel.kind === "error") {
     return (
       <div className="rounded-2xl bg-red-500 px-6 py-8 text-center text-white max-[640px]:px-4 max-[640px]:py-6">
         <div className="text-[24px] font-bold leading-tight tracking-tight max-[640px]:text-[22px]">
@@ -515,25 +498,12 @@ function VerdictBanner({ panel, busy }: { panel: Panel; busy: boolean }) {
     );
   }
 
-  if (!panel) {
-    return (
-      <div className="rounded-2xl border border-dashed border-[#e4e4e7] bg-white px-6 py-8 text-center max-[640px]:px-4 max-[640px]:py-6">
-        <div className="text-[16px] font-medium text-zinc-900">
-          Тасалбар уншуулна уу
-        </div>
-        <p className="m-0 mt-1.5 text-[13px] text-zinc-500">
-          Уншуулсны дараа үр дүн энд том хэмжээгээр харагдана.
-        </p>
-      </div>
-    );
-  }
-
   const { result } = panel;
   const verdict = VERDICTS[result.verdict];
 
   return (
     <div
-      className={`rounded-2xl px-6 py-8 text-center transition-colors max-[640px]:px-4 max-[640px]:py-7 ${TONE_CLS[verdict.tone]}`}
+      className={`rounded-xl px-6 py-7 text-center transition-colors max-[640px]:px-4 max-[640px]:py-7 ${TONE_CLS[verdict.tone]}`}
       role="status"
       aria-live="polite"
     >
@@ -573,10 +543,10 @@ function ScanHistory({
   onClear: () => void;
 }) {
   return (
-    <aside className="bg-white border border-[#ececef] rounded-xl p-4 self-start">
+    <aside className="rounded-xl border border-[#e6e8ee] bg-white p-5 max-[640px]:p-4">
       <div className="flex items-center justify-between gap-2 mb-3">
-        <span className="text-[12px] text-zinc-500 font-medium">
-          Уншуулсан тасалбар
+        <span className="text-[16px] font-semibold text-zinc-900">
+          Сая уншуулсан
         </span>
         {entries.length > 0 && (
           <button

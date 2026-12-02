@@ -168,9 +168,9 @@ function AdminShell({
         />
       )}
       <aside
-        className={`${ADMIN_SIDEBAR_CLS} max-[980px]:fixed max-[980px]:inset-y-0 max-[980px]:left-0 max-[980px]:z-[90] max-[980px]:w-[min(260px,86vw)] max-[980px]:max-w-[86vw] max-[980px]:shadow-[0_24px_48px_-12px_rgba(0,0,0,0.18)] max-[980px]:transition-transform max-[980px]:duration-200 max-[980px]:overscroll-contain max-[980px]:[padding-top:max(1rem,env(safe-area-inset-top))] max-[980px]:[padding-bottom:max(1rem,env(safe-area-inset-bottom))] max-[980px]:[padding-left:max(0.75rem,env(safe-area-inset-left))] ${
+        className={`${ADMIN_SIDEBAR_CLS} max-[980px]:fixed max-[980px]:inset-y-0 max-[980px]:left-0 max-[980px]:z-[90] max-[980px]:w-[min(260px,86vw)] max-[980px]:max-w-[86vw] max-[980px]:transition-transform max-[980px]:duration-200 max-[980px]:overscroll-contain max-[980px]:[padding-top:max(1rem,env(safe-area-inset-top))] max-[980px]:[padding-bottom:max(1rem,env(safe-area-inset-bottom))] max-[980px]:[padding-left:max(0.75rem,env(safe-area-inset-left))] ${
           drawerOpen
-            ? "max-[980px]:translate-x-0"
+            ? "max-[980px]:translate-x-0 max-[980px]:shadow-[0_24px_48px_-12px_rgba(0,0,0,0.18)]"
             : "max-[980px]:-translate-x-full"
         }`}
         aria-label="Админ цэс"
