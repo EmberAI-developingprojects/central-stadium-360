@@ -166,6 +166,12 @@ export default {
         "admin-shimmer": "adminShimmer 1.4s linear infinite",
         "admin-toast-progress": "adminToastProgress var(--toast-duration,3200ms) linear forwards",
       },
+      // Kept here, not as an arbitrary value in a class: quotes inside a class
+      // name corrupt the selectors of the production CSS.
+      backgroundImage: {
+        "select-arrow":
+          "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23fff' stroke-width='1.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\")",
+      },
       maxWidth: {
         "screen-page": "1300px",
       },
