@@ -604,6 +604,7 @@ export async function admissionCounts(
 export async function redeemTicket(
   rawCode: string,
   gateEventId?: string | null,
+  staffId?: string | null,
 ): Promise<VenueResult<KioskScanResult>> {
   const admin = getDb();
   if (!admin)
@@ -686,7 +687,7 @@ export async function redeemTicket(
   const nowIso = new Date().toISOString();
   const { data: claimed } = await admin
     .from("venue_tickets")
-    .update({ status: "used", used_at: nowIso })
+    .update({ status: "used", used_at: nowIso, used_by: staffId ?? null })
     .eq("id", ticket.id)
     .eq("status", "valid")
     .select("id")

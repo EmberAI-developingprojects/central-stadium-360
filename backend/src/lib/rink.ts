@@ -58,8 +58,15 @@ type TicketRow = {
   size: string;
   bought_today: boolean;
   since_start_s: number | null;
+  started_by_name: string | null;
+  ended_by_name: string | null;
+  settled_by_name: string | null;
   db_now: string;
 };
+
+/** How staff are named in the admin: their name, else how they sign in. */
+export const staffNameSql = (alias: string) =>
+  `coalesce(nullif(trim(${alias}.full_name), ''), nullif(${alias}.phone, ''), ${alias}.email)`;
 
 const TICKET_SQL = `
   SELECT t.id, t.code, t.status, t.zone_id, t.started_at, t.ends_at, t.ended_at,
@@ -71,11 +78,17 @@ const TICKET_SQL = `
          z.name_mn AS size,
          coalesce((o.paid_at AT TIME ZONE '${UB}')::date = (now() AT TIME ZONE '${UB}')::date, false) AS bought_today,
          extract(epoch FROM now() - t.started_at)::float8 AS since_start_s,
+         ${staffNameSql("us")} AS started_by_name,
+         ${staffNameSql("ue")} AS ended_by_name,
+         ${staffNameSql("up")} AS settled_by_name,
          now() AS db_now
     FROM public.venue_tickets t
     JOIN public.venue_orders o ON o.id = t.order_id
     JOIN public.events e ON e.id = o.event_id
-    JOIN public.zones z ON z.id = t.zone_id`;
+    JOIN public.zones z ON z.id = t.zone_id
+    LEFT JOIN public.users us ON us.id = t.started_by
+    LEFT JOIN public.users ue ON ue.id = t.ended_by
+    LEFT JOIN public.users up ON up.id = t.overtime_settled_by`;
 
 function iso(v: string | Date | null): string | null {
   if (v == null) return null;
@@ -758,6 +771,10 @@ export async function rinkLive(): Promise<VenueResult<AdminRinkLive>> {
     ...toView(r),
     phone: r.buyer_phone,
     paid_at: iso(r.paid_at),
+    started_by_name: r.started_by_name,
+    ended_by_name: r.ended_by_name,
+    // A QPay payment is taken by QPay, whoever had the QR open.
+    settled_by_name: r.overtime_paid_via === "cash" ? r.settled_by_name : null,
   });
   const active = rows.filter((r) => r.status === "active").map(session);
   const overdue = rows.filter((r) => r.status === "overdue").map(session);

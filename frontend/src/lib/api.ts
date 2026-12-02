@@ -571,12 +571,14 @@ export const api = {
         }),
       scannedTickets: (opts?: {
         eventId?: string | null;
+        kind?: "event" | "rink" | null;
         q?: string;
         limit?: number;
         offset?: number;
       }) => {
         const qs = new URLSearchParams();
         if (opts?.eventId) qs.set("eventId", opts.eventId);
+        if (opts?.kind) qs.set("kind", opts.kind);
         if (opts?.q) qs.set("q", opts.q);
         if (opts?.limit != null) qs.set("limit", String(opts.limit));
         if (opts?.offset != null) qs.set("offset", String(opts.offset));

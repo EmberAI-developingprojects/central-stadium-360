@@ -205,6 +205,17 @@ const SIZE_ROW_CLS =
   "grid grid-cols-[110px_160px_110px_1fr_1fr_84px] items-center gap-4 max-[640px]:grid-cols-6 max-[640px]:items-start max-[640px]:gap-3 max-[640px]:[&>*]:col-span-2 max-[640px]:[&>*:nth-child(-n+2)]:col-span-3";
 const SIZE_LABEL_CLS = "hidden max-[640px]:block mb-1 text-[12.5px] text-zinc-600";
 
+/** A time with the staff member who scanned it underneath. */
+function Scanned({ at, by }: { at: string | null; by: string | null }) {
+  if (!at) return <>—</>;
+  return (
+    <>
+      <span className="block tabular-nums text-zinc-900">{ubClock(at)}</span>
+      <span className="block text-[12.5px] text-zinc-600">{by ?? "Тодорхойгүй"}</span>
+    </>
+  );
+}
+
 function SessionTable({
   title,
   rows,
@@ -232,8 +243,8 @@ function SessionTable({
               <tr>
                 <th>Утас</th>
                 <th>Гутал</th>
-                <th className="max-[640px]:hidden">Эхэлсэн</th>
-                <th className={kind === "active" ? undefined : "max-[640px]:hidden"}>{kind === "active" ? "Дуусах" : "Дууссан"}</th>
+                <th className="max-[640px]:hidden">Оруулж уншуулсан</th>
+                {kind === "active" ? <th>Дуусах</th> : <th className="max-[640px]:hidden">Гутал хурааж уншуулсан</th>}
                 <th>{kind === "active" ? "Үлдсэн" : "Нэмэлт төлбөр"}</th>
                 {kind !== "active" && <th>{kind === "overdue" ? "" : "Төлсөн"}</th>}
               </tr>
@@ -243,10 +254,28 @@ function SessionTable({
                 const left = s.ends_at ? minutesLeft(s.ends_at, now) : 0;
                 return (
                   <tr key={s.code} className={kind === "active" ? (left < 0 ? "bg-red-50" : left <= 5 ? "bg-amber-50" : undefined) : undefined}>
-                    <td className="font-medium">{s.phone ?? "—"}</td>
+                    <td>
+                      <span className="font-medium text-zinc-900">{s.phone ?? "—"}</span>
+                      <span className="hidden max-[640px]:block mt-1 text-[12.5px] text-zinc-600">
+                        Оруулсан: {ubClock(s.started_at)} {s.started_by_name ?? "тодорхойгүй"}
+                      </span>
+                      {kind !== "active" && (
+                        <span className="hidden max-[640px]:block text-[12.5px] text-zinc-600">
+                          Хураасан: {ubClock(s.ended_at)} {s.ended_by_name ?? "тодорхойгүй"}
+                        </span>
+                      )}
+                    </td>
                     <td>{s.size}</td>
-                    <td className="max-[640px]:hidden">{ubClock(s.started_at)}</td>
-                    <td className={kind === "active" ? undefined : "max-[640px]:hidden"}>{ubClock(kind === "active" ? s.ends_at : s.ended_at)}</td>
+                    <td className="max-[640px]:hidden">
+                      <Scanned at={s.started_at} by={s.started_by_name} />
+                    </td>
+                    {kind === "active" ? (
+                      <td className="tabular-nums">{ubClock(s.ends_at)}</td>
+                    ) : (
+                      <td className="max-[640px]:hidden">
+                        <Scanned at={s.ended_at} by={s.ended_by_name} />
+                      </td>
+                    )}
                     <td className={kind === "active" && left < 0 ? "text-red-600 font-semibold" : undefined}>
                       {kind === "active"
                         ? minutesLabel(left)
@@ -265,9 +294,12 @@ function SessionTable({
                     {kind === "done" && (
                       <td>
                         {s.overtime_paid_via ? (
-                          <span className={`${ADMIN_BADGE_CLS} ${ADMIN_BADGE_PAID_CLS}`}>
-                            {s.overtime_paid_via === "cash" ? "Бэлэн" : "QPay"}
-                          </span>
+                          <>
+                            <span className={`${ADMIN_BADGE_CLS} ${ADMIN_BADGE_PAID_CLS}`}>
+                              {s.overtime_paid_via === "cash" ? "Бэлэн" : "QPay"}
+                            </span>
+                            {s.settled_by_name && <span className="block mt-0.5 text-[12.5px] text-zinc-600">{s.settled_by_name}</span>}
+                          </>
                         ) : (
                           "—"
                         )}

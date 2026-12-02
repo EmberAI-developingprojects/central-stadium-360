@@ -38,6 +38,7 @@ import {
   kioskSaleCutoffIso,
   redeemTicket,
 } from "../lib/venue";
+import { staffNameSql } from "../lib/rink";
 import { withChannelFallback } from "../lib/event-channels";
 
 const adminKiosk = new Hono<AuthEnv>();
@@ -686,6 +687,7 @@ adminKiosk.post("/scan", async (c) => {
   const res = await redeemTicket(
     parsed.data.code,
     parsed.data.event_id ?? null,
+    c.get("user").id,
   );
   if (!res.ok) {
     return c.json({ ok: false, error: res.error } as const, res.status as 400);
@@ -710,71 +712,48 @@ adminKiosk.get("/scanned", async (c) => {
   );
   const offset = Math.max(0, Number(url.searchParams.get("offset")) || 0);
 
-  let zoneFilter: string[] | null = null;
-  if (eventId) {
-    const { data: zs } = await admin
-      .from("zones")
-      .select("id")
-      .eq("event_id", eventId);
-    zoneFilter = ((zs ?? []) as { id: string }[]).map((z) => z.id);
-    if (zoneFilter.length === 0) {
-      return c.json({ ok: true, data: { rows: [], total: 0 } } as const);
-    }
+  const kind = url.searchParams.get("kind");
+  if (eventId && !z.string().uuid().safeParse(eventId).success) {
+    return c.json({ ok: true, data: { rows: [], total: 0 } } as const);
   }
 
-  let query = admin
-    .from("venue_tickets")
-    .select("code,used_at,zone_id,zones(name_mn,event_id)", { count: "exact" })
-    .eq("status", "used")
-    .not("used_at", "is", null);
-  if (zoneFilter) query = query.in("zone_id", zoneFilter);
-  if (q) query = query.ilike("code", `%${q}%`);
-
-  const { data, count, error } = await query
-    .order("used_at", { ascending: false })
-    .range(offset, offset + limit - 1);
-  if (error) {
-    return c.json({ ok: false, error: error.message } as const, 500);
+  // Gate tickets were let in at used_at, rink tickets when their clock started.
+  const FROM = `
+      FROM public.venue_tickets t
+      JOIN public.venue_orders o ON o.id = t.order_id
+      JOIN public.events e ON e.id = o.event_id
+      JOIN public.zones z ON z.id = t.zone_id
+      LEFT JOIN public.users u ON u.id = CASE WHEN e.kind = 'rink' THEN t.started_by ELSE t.used_by END
+      LEFT JOIN public.users ue ON ue.id = t.ended_by
+      LEFT JOIN public.users up ON up.id = t.overtime_settled_by
+     WHERE CASE WHEN e.kind = 'rink' THEN t.started_at IS NOT NULL
+                ELSE t.status = 'used' AND t.used_at IS NOT NULL END
+       AND ($1::uuid IS NULL OR e.id = $1::uuid)
+       AND ($2 = '' OR strpos(t.code, upper($2)) > 0 OR strpos(coalesce(o.buyer_phone, ''), $2) > 0)
+       AND ($3::text IS NULL OR e.kind = $3)`;
+  const params = [eventId, q, kind === "rink" || kind === "event" ? kind : null];
+  try {
+    const { rows: found } = await admin.query<AdminScannedTicket>(
+      `SELECT t.code, z.name_mn AS zone_name_mn, e.id AS event_id, e.title AS event_title, e.kind,
+              CASE WHEN e.kind = 'rink' THEN t.started_at ELSE t.used_at END AS used_at,
+              ${staffNameSql("u")} AS used_by_name,
+              t.ended_at AS returned_at, ${staffNameSql("ue")} AS returned_by_name,
+              o.buyer_phone AS phone, t.status,
+              t.overtime_minutes, t.overtime_amount, t.overtime_paid_via,
+              CASE WHEN t.overtime_paid_via = 'cash' THEN ${staffNameSql("up")} END AS settled_by_name
+         ${FROM}
+        ORDER BY CASE WHEN e.kind = 'rink' THEN t.started_at ELSE t.used_at END DESC, t.code
+        LIMIT $4 OFFSET $5`,
+      [...params, limit, offset],
+    );
+    const { rows: count } = await admin.query<{ n: number }>(`SELECT count(*)::int AS n ${FROM}`, params);
+    const page: AdminScannedTicketsPage = { rows: found, total: count[0]?.n ?? found.length };
+    c.header("Cache-Control", "no-store");
+    return c.json({ ok: true, data: page } as const);
+  } catch (err) {
+    console.error("scanned_list_failed", String(err).slice(0, 300));
+    return c.json({ ok: false, error: "internal_error" } as const, 500);
   }
-
-  type Row = {
-    code: string;
-    used_at: string | null;
-    zone_id: string;
-    zones: { name_mn: string | null; event_id: string | null } | null;
-  };
-  const rows = (data ?? []) as unknown as Row[];
-
-  const eventIds = [
-    ...new Set(
-      rows.map((r) => r.zones?.event_id).filter((id): id is string => !!id),
-    ),
-  ];
-  const titles = new Map<string, string>();
-  if (eventIds.length > 0) {
-    const { data: evs } = await admin
-      .from("events")
-      .select("id,title")
-      .in("id", eventIds);
-    for (const e of (evs ?? []) as { id: string; title: string }[]) {
-      titles.set(e.id, e.title);
-    }
-  }
-
-  const out: AdminScannedTicket[] = rows
-    .filter((r) => !!r.used_at)
-    .map((r) => ({
-      code: r.code,
-      zone_name_mn: r.zones?.name_mn ?? null,
-      event_id: r.zones?.event_id ?? null,
-      event_title: r.zones?.event_id
-        ? (titles.get(r.zones.event_id) ?? null)
-        : null,
-      used_at: r.used_at as string,
-    }));
-
-  const page: AdminScannedTicketsPage = { rows: out, total: count ?? out.length };
-  return c.json({ ok: true, data: page } as const);
 });
 
 export default adminKiosk;

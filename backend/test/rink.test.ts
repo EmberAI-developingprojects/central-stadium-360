@@ -789,6 +789,112 @@ describe("concurrent scans", () => {
 
 // ---------------------------------------------------------------- board
 
+describe("who scanned", () => {
+  it("names who let a skater in, who took the skates, and who took the cash", async () => {
+    const rink = await createRink();
+    const inBy = await makeUser("scanner");
+    const outBy = await makeUser("scanner");
+    const cashBy = await makeUser("admin");
+    await env.sql.query(`UPDATE public.users SET full_name = 'Орох Бат' WHERE id = $1`, [inBy.id]);
+    await env.sql.query(`UPDATE public.users SET full_name = 'Хураах Дорж' WHERE id = $1`, [outBy.id]);
+    await env.sql.query(`UPDATE public.users SET full_name = '  ' WHERE id = $1`, [cashBy.id]);
+    const [code] = await buy(rink, "38", 1, "88110077");
+    await scan(code, inBy.token);
+
+    const live = await call(app, "GET", "/admin/rink/live", { token: admin.token });
+    const on = live.json.data.active.find((s: { code: string }) => s.code === code);
+    assert.equal(on.started_by_name, "Орох Бат");
+    assert.equal(on.ended_by_name, null);
+
+    const during = await call(app, "GET", `/admin/kiosk/scanned?q=${code}`, { token: admin.token });
+    assert.equal(during.json.data.total, 1);
+    assert.equal(during.json.data.rows[0].used_by_name, "Орох Бат");
+    assert.equal(during.json.data.rows[0].returned_at, null);
+
+    await shiftSession(code, 122.5, -2.5);
+    await scan(code, outBy.token);
+    await call(app, "POST", `/scanner/tickets/${code}/overtime/cash`, { token: cashBy.token });
+
+    const after = await call(app, "GET", "/admin/rink/live", { token: admin.token });
+    const done = after.json.data.done_today.find((s: { code: string }) => s.code === code);
+    assert.equal(done.ended_by_name, "Хураах Дорж");
+    assert.equal(done.settled_by_name, cashBy.phone.slice(1), "no name falls back to the sign-in phone");
+
+    const list = await call(app, "GET", `/admin/kiosk/scanned?q=88110077&kind=rink`, { token: admin.token });
+    const row = list.json.data.rows[0];
+    assert.equal(row.code, code);
+    assert.equal(row.kind, "rink");
+    assert.equal(row.used_by_name, "Орох Бат");
+    assert.equal(row.returned_by_name, "Хураах Дорж");
+    assert.equal(row.settled_by_name, cashBy.phone.slice(1));
+    assert.equal(row.overtime_amount, 9000);
+    assert.ok(row.returned_at);
+  });
+
+  it("does not credit staff for a QPay payment", async () => {
+    const rink = await createRink();
+    const [code] = await buy(rink, "38");
+    await scan(code);
+    await shiftSession(code, 121, -1);
+    await scan(code);
+    const inv = await call(app, "POST", `/scanner/tickets/${code}/overtime/qpay`, { token: scanner.token });
+    env.qpay.pay(inv.json.data.qr_text.slice(3));
+    await call(app, "GET", `/scanner/tickets/${code}/overtime/status`, { token: scanner.token });
+    const list = await call(app, "GET", `/admin/kiosk/scanned?q=${code}`, { token: admin.token });
+    assert.equal(list.json.data.rows[0].overtime_paid_via, "qpay");
+    assert.equal(list.json.data.rows[0].settled_by_name, null);
+  });
+
+  it("lists unscanned tickets nowhere, filters by event and kind, pages, and keeps rows of deleted staff", async () => {
+    const rink = await createRink();
+    const codes = await buy(rink, "38", 3);
+    const gone = await makeUser("scanner");
+    await scan(codes[0], gone.token);
+    await scan(codes[1]);
+    const get = (qs: string) => call(app, "GET", `/admin/kiosk/scanned?eventId=${rink.id}${qs}`, { token: admin.token });
+    const all = await get("");
+    assert.equal(all.json.data.total, 2);
+    assert.ok(!all.json.data.rows.some((r: { code: string }) => r.code === codes[2]));
+    assert.equal((await get("&kind=event")).json.data.total, 0);
+    const p1 = await get("&limit=1");
+    const p2 = await get("&limit=1&offset=1");
+    assert.equal(p1.json.data.total, 2);
+    assert.notEqual(p1.json.data.rows[0].code, p2.json.data.rows[0].code);
+    await env.sql.query(`DELETE FROM public.users WHERE id = $1`, [gone.id]);
+    const left = await get("");
+    assert.equal(left.json.data.total, 2);
+    assert.equal(left.json.data.rows.find((r: { code: string }) => r.code === codes[0]).used_by_name, null);
+    assert.equal((await call(app, "GET", "/admin/kiosk/scanned?eventId=nope", { token: admin.token })).json.data.total, 0);
+    assert.equal((await call(app, "GET", "/admin/kiosk/scanned", { token: scanner.token })).status, 403);
+  });
+
+  it("records who let a gate ticket in, once", async () => {
+    const { rows: ev } = await env.sql.query(
+      `INSERT INTO public.events (title, kind, status, start_time, price, show_on_web, show_on_kiosk)
+       VALUES ('Хаалга', 'event', 'upcoming', now() + interval '1 day', 0, false, true) RETURNING id`,
+    );
+    const { rows: zn } = await env.sql.query(
+      `INSERT INTO public.zones (event_id, name_mn, name_en, price, capacity) VALUES ($1, 'VIP', 'VIP', 1000, 5) RETURNING id`,
+      [ev[0].id],
+    );
+    const order = await call(app, "POST", "/kiosk/orders", {
+      kiosk: true,
+      body: { event_id: ev[0].id, items: [{ zone_id: zn[0].id, qty: 1 }], method: "card" },
+    });
+    const paid = await call(app, "POST", `/kiosk/orders/${order.json.data.order_id}/card-result`, { kiosk: true, body: { approved: true } });
+    const code = paid.json.data.tickets[0].code;
+    await env.sql.query(`UPDATE public.users SET full_name = 'Хаалгач' WHERE id = $1`, [admin.id]);
+    const first = await call(app, "POST", "/admin/kiosk/scan", { token: admin.token, body: { code } });
+    assert.equal(first.json.data.verdict, "admitted");
+    const other = await makeUser("admin");
+    const again = await call(app, "POST", "/admin/kiosk/scan", { token: other.token, body: { code } });
+    assert.equal(again.json.data.verdict, "already_used");
+    const list = await call(app, "GET", `/admin/kiosk/scanned?q=${code}&kind=event`, { token: admin.token });
+    assert.equal(list.json.data.rows[0].used_by_name, "Хаалгач");
+    assert.equal(list.json.data.rows[0].returned_at, null);
+  });
+});
+
 describe("LED board", () => {
   it("shows only skaters on the ice, soonest first, with masked phones", async () => {
     const rink = await createRink({ sizes: [{ size: "38", count: 10 }] });

@@ -613,7 +613,20 @@ export interface AdminScannedTicket {
   zone_name_mn: string | null;
   event_id: string | null;
   event_title: string | null;
+  kind: EventKind;
+  /** When and by whom the ticket was let in (rink: the clock started). */
   used_at: string;
+  used_by_name: string | null;
+  /** Rink only: when the skates came back and who took them. */
+  returned_at: string | null;
+  returned_by_name: string | null;
+  phone: string | null;
+  status: VenueTicketStatus;
+  overtime_minutes: number | null;
+  overtime_amount: number | null;
+  overtime_paid_via: "qpay" | "cash" | null;
+  /** Who took the overtime in cash. */
+  settled_by_name: string | null;
 }
 
 export interface AdminScannedTicketsPage {
@@ -716,6 +729,9 @@ export interface AdminRinkInput {
 export interface AdminRinkSession extends RinkTicketView {
   phone: string | null;
   paid_at: string | null;
+  started_by_name: string | null;
+  ended_by_name: string | null;
+  settled_by_name: string | null;
 }
 
 export interface AdminRinkLive {
