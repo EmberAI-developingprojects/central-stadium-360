@@ -11,10 +11,13 @@ import { minutesLabel, minutesLeft, ubClock } from "./format";
 const REFRESH_MS = 10_000;
 const WARNING_MINUTES = 5;
 
+// Stadium blue, the same as the kiosk banner.
+const BOARD_BG = "bg-[linear-gradient(135deg,#00145C,#0026C8)]";
+
 function rowTone(left: number): string {
   if (left < 0) return "bg-red-600 text-white";
   if (left <= WARNING_MINUTES) return "bg-amber-400 text-black";
-  return "bg-white/[0.06] text-white";
+  return "bg-white/[0.14] text-white";
 }
 
 export default function RinkBoard() {
@@ -67,7 +70,7 @@ export default function RinkBoard() {
 
   if (denied) {
     return (
-      <div className="min-h-screen bg-black text-white grid place-items-center text-center p-8">
+      <div className={`min-h-screen ${BOARD_BG} text-white grid place-items-center text-center p-8`}>
         <div>
           <p className="text-[28px] font-bold mb-6">Нэвтрэх шаардлагатай</p>
           <button type="button" onClick={() => navigate("/login?next=/scanner")} className="rounded-xl bg-white text-black font-semibold px-6 py-4 text-[18px]">
@@ -79,7 +82,7 @@ export default function RinkBoard() {
   }
 
   return (
-    <div className="min-h-screen bg-black text-white flex flex-col cursor-none select-none overflow-hidden">
+    <div className={`min-h-screen ${BOARD_BG} text-white flex flex-col cursor-none select-none overflow-hidden`}>
       <header className="flex items-center gap-6 px-[3vw] py-[2vh]">
         <img src="/assets/images/brand/logo-white.png" alt="" className="h-[6vh] w-auto" />
         <h1 className="m-0 text-[4.5vh] font-extrabold tracking-tight">МӨСӨН ГУЛГУУР</h1>
@@ -89,12 +92,12 @@ export default function RinkBoard() {
       </header>
 
       {rows === null ? (
-        <div className="flex-1 grid place-items-center text-[3vh] text-white/40">Ачаалж байна…</div>
+        <div className="flex-1 grid place-items-center text-[3vh] text-white/75">Ачаалж байна…</div>
       ) : live.length === 0 ? (
         <div className="flex-1 grid place-items-center text-center">
           <div>
             <p className="m-0 text-[7vh] font-extrabold">Тавтай морилно уу</p>
-            <p className="m-0 mt-[2vh] text-[3vh] text-white/50">Одоогоор гулгаж буй хүн алга</p>
+            <p className="m-0 mt-[2vh] text-[3vh] text-white/75">Одоогоор гулгаж буй хүн алга</p>
           </div>
         </div>
       ) : (
@@ -115,7 +118,7 @@ export default function RinkBoard() {
         </main>
       )}
 
-      <footer className="px-[3vw] pb-[2vh] flex items-center gap-[3vw] text-[2.2vh] text-white/50">
+      <footer className="px-[3vw] pb-[2vh] flex items-center gap-[3vw] text-[2.2vh] text-white/75">
         <span><span className="inline-block w-[1.6vh] h-[1.6vh] rounded-sm bg-amber-400 mr-2 align-middle" />5 минутаас бага үлдсэн</span>
         <span><span className="inline-block w-[1.6vh] h-[1.6vh] rounded-sm bg-red-600 mr-2 align-middle" />Цаг хэтэрсэн — минут бүрт нэмэлт төлбөртэй</span>
         <div className="flex-1" />
@@ -123,7 +126,7 @@ export default function RinkBoard() {
           <button
             type="button"
             onClick={() => void document.documentElement.requestFullscreen?.()}
-            className="cursor-pointer rounded-lg bg-transparent border border-solid border-white/20 px-4 py-2 text-white/70"
+            className="cursor-pointer rounded-lg bg-transparent border border-solid border-white/40 px-4 py-2 text-white/70"
           >
             Бүтэн дэлгэц
           </button>
