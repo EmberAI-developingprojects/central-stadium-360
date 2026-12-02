@@ -64,9 +64,9 @@ const PAGE_TITLES: Record<string, string> = {
   "/admin/events": "Арга хэмжээ",
   "/admin/events/new": "Шинэ арга хэмжээ",
   "/admin/events/new/web": "Шинэ арга хэмжээ — вэб",
-  "/admin/events/new/kiosk": "Шинэ арга хэмжээ — касс",
+  "/admin/events/new/kiosk": "Шинэ арга хэмжээ — киоск",
   "/admin/orders": "Захиалга",
-  "/admin/kiosk": "Касс — биечлэн тасалбар",
+  "/admin/kiosk": "Киоск — биечлэн тасалбар",
   "/admin/rink": "Мөсөн гулгуур",
   "/admin/scan": "Тасалбар шалгах",
   "/admin/scanned": "Уншуулсан тасалбар",
@@ -233,6 +233,12 @@ function AdminShell({
         </nav>
 
         <div className={ADMIN_SIDEBAR_FOOTER_CLS}>
+          <div className="flex items-center gap-2.5 px-2.5 py-2 min-w-0 max-[980px]:hidden">
+            <span className={`${ADMIN_AVATAR_CLS} shrink-0`} aria-hidden="true">
+              {initials}
+            </span>
+            <span className="truncate text-[13px] font-medium text-zinc-800">{fullname || identifier}</span>
+          </div>
           <a href="/" target="_blank" rel="noreferrer">
             <IconExternal />
             <span>Сайтыг үзэх</span>

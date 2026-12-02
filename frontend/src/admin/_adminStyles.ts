@@ -15,8 +15,8 @@ export const ADMIN_NAV_CLS =
   "flex flex-col gap-0.5 flex-1 overflow-y-auto " +
   "[&_a]:flex [&_a]:items-center [&_a]:gap-2.5 [&_a]:py-[7px] [&_a]:px-2.5 [&_a]:rounded-md [&_a]:text-zinc-600 [&_a]:no-underline [&_a]:text-[13px] [&_a]:font-medium [&_a]:transition-colors " +
   "[&_a:hover]:bg-zinc-100 [&_a:hover]:text-zinc-900 " +
-  "[&_a.is-active]:bg-zinc-100 [&_a.is-active]:text-zinc-900 " +
-  "[&_a_svg]:w-[16px] [&_a_svg]:h-[16px] [&_a_svg]:shrink-0 [&_a_svg]:text-zinc-400 [&_a:hover_svg]:text-zinc-700 [&_a.is-active_svg]:text-zinc-900 " +
+  "[&_a.is-active]:bg-[#EEF0FD] [&_a.is-active]:text-[#1A26A0] " +
+  "[&_a_svg]:w-[16px] [&_a_svg]:h-[16px] [&_a_svg]:shrink-0 [&_a_svg]:text-zinc-400 [&_a:hover_svg]:text-zinc-700 [&_a.is-active_svg]:text-[#2230C6] " +
   "max-[980px]:[&_a]:min-h-[44px] max-[980px]:[&_a]:py-2.5 max-[980px]:[&_a]:px-3 max-[980px]:[&_a]:text-[14px]";
 
 export const ADMIN_SIDEBAR_FOOTER_CLS =
@@ -32,14 +32,14 @@ export const ADMIN_SIDEBAR_FOOTER_CLS =
 
 export const ADMIN_MAIN_CLS = "flex flex-col min-w-0";
 export const ADMIN_TOPBAR_CLS =
-  "bg-white/85 backdrop-blur-md border-b border-[#ececef] h-[60px] flex items-center px-8 max-[640px]:px-4 max-[480px]:px-3 sticky top-0 z-[5] " +
+  "hidden max-[980px]:flex bg-white border-b border-[#ececef] h-[60px] items-center px-8 max-[640px]:px-4 max-[480px]:px-3 sticky top-0 z-[5] " +
   "[&_h1]:text-[15px] [&_h1]:font-semibold [&_h1]:m-0 [&_h1]:text-zinc-900 [&_h1]:tracking-[-0.01em] " +
   "max-[980px]:[&_h1]:min-w-0 max-[980px]:[&_h1]:truncate max-[640px]:[&_h1]:text-[14px]";
 export const ADMIN_TOPBAR_SPACER_CLS = "flex-1 max-[640px]:min-w-[8px]";
 export const ADMIN_TOPBAR_USER_CLS =
   "flex items-center gap-2.5 text-[13px] text-zinc-600 max-[640px]:shrink-0 max-[640px]:gap-2";
 export const ADMIN_AVATAR_CLS =
-  "w-[30px] h-[30px] rounded-full bg-zinc-900 text-white grid place-items-center font-semibold text-[11px] tracking-tight max-[640px]:shrink-0";
+  "w-[30px] h-[30px] rounded-full bg-[#E4E7FA] text-[#1A26A0] grid place-items-center font-semibold text-[11px] tracking-tight max-[640px]:shrink-0";
 
 export const ADMIN_CONTENT_CLS =
   "p-8 max-[640px]:p-4 max-[480px]:p-3 flex-1 min-w-0 max-w-[1280px] w-full " +
@@ -65,7 +65,7 @@ export const ADMIN_GRID_2_CLS =
 
 export const ADMIN_STAT_CARD_CLS =
   "bg-white border border-[#ececef] rounded-xl p-5 max-[640px]:p-4 max-[640px]:min-w-0 " +
-  "[&_.stat-label]:text-[11px] [&_.stat-label]:text-zinc-500 [&_.stat-label]:uppercase [&_.stat-label]:tracking-[.06em] [&_.stat-label]:font-medium " +
+  "[&_.stat-label]:text-[12px] [&_.stat-label]:text-zinc-500 [&_.stat-label]:font-medium " +
   "[&_.stat-value]:text-[28px] [&_.stat-value]:font-semibold [&_.stat-value]:text-zinc-900 [&_.stat-value]:mt-2 [&_.stat-value]:tracking-[-0.02em] [&_.stat-value]:leading-none " +
   "[&_.stat-sub]:text-[12px] [&_.stat-sub]:text-zinc-500 [&_.stat-sub]:mt-2.5 " +
   "max-[640px]:[&_.stat-value]:text-[24px] max-[640px]:[&_.stat-value]:break-words max-[640px]:[&_.stat-sub]:mt-2";
@@ -75,11 +75,11 @@ export const ADMIN_SPARKLINE_CLS = "w-full h-[160px] block";
 export const ADMIN_BTN_CLS =
   "inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-md font-[inherit] text-[13px] font-medium border border-[#e4e4e7] bg-white text-zinc-900 cursor-pointer transition-colors no-underline outline-none " +
   "hover:bg-zinc-50 hover:border-zinc-300 active:bg-zinc-100 " +
-  "focus-visible:ring-2 focus-visible:ring-zinc-900/15 focus-visible:border-zinc-400 " +
+  "focus-visible:ring-2 focus-visible:ring-[#2230C6]/25 focus-visible:border-[#2230C6] " +
   "disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white disabled:hover:border-[#e4e4e7] " +
   "max-[640px]:min-h-[44px] max-[640px]:px-4 max-[640px]:text-[13.5px]";
 export const ADMIN_BTN_PRIMARY_CLS =
-  "!bg-zinc-900 !border-zinc-900 !text-white hover:!bg-zinc-800 hover:!border-zinc-800 active:!bg-zinc-950";
+  "!bg-[#2230C6] !border-[#2230C6] !text-white hover:!bg-[#1A26A0] hover:!border-[#1A26A0] active:!bg-[#131C7A] focus-visible:!ring-[#2230C6]/30";
 export const ADMIN_BTN_DANGER_CLS =
   "!bg-white !border-[#fecaca] !text-[#b91c1c] hover:!bg-[#fef2f2] hover:!border-[#fca5a5]";
 export const ADMIN_BTN_GHOST_CLS =
@@ -88,13 +88,13 @@ export const ADMIN_BTN_SM_CLS =
   "!h-8 !px-2.5 !text-[12.5px] max-[640px]:!min-h-[40px] max-[640px]:!px-3";
 
 export const ADMIN_TABLE_WRAP_CLS =
-  "bg-white border border-[#ececef] rounded-xl overflow-auto max-h-[calc(100vh-280px)] [scrollbar-gutter:stable] " +
+  "bg-white border border-[#ececef] rounded-xl overflow-x-auto " +
   "max-[980px]:[-webkit-overflow-scrolling:touch] max-[980px]:[overscroll-behavior-x:contain] " +
-  "max-[640px]:max-h-none max-[640px]:[scrollbar-gutter:auto]";
+  "";
 export const ADMIN_TABLE_CLS =
   "w-full border-collapse text-[13px] " +
   "[&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-[2] " +
-  "[&_th]:text-left [&_th]:py-3 [&_th]:px-4 [&_th]:border-b [&_th]:border-[#ececef] [&_th]:align-middle [&_th]:bg-[#fafafa] [&_th]:text-zinc-500 [&_th]:font-medium [&_th]:text-[11px] [&_th]:uppercase [&_th]:tracking-[.06em] [&_th]:whitespace-nowrap " +
+  "[&_th]:text-left [&_th]:py-3 [&_th]:px-4 [&_th]:border-b [&_th]:border-[#ececef] [&_th]:align-middle [&_th]:bg-[#fafafa] [&_th]:text-zinc-500 [&_th]:font-medium [&_th]:text-[12px] [&_th]:whitespace-nowrap " +
   "[&_td]:text-left [&_td]:py-3.5 [&_td]:px-4 [&_td]:border-b [&_td]:border-[#f4f4f5] [&_td]:align-middle [&_td]:text-zinc-700 " +
   "[&_tr:last-child_td]:border-b-0 [&_tbody_tr]:transition-colors [&_tbody_tr:hover]:bg-[#fafafa] [&_tbody_tr:focus-within]:bg-[#f4f4f5] " +
   "max-[980px]:[&_th]:px-3 max-[980px]:[&_th]:py-2.5 max-[980px]:[&_td]:px-3 max-[980px]:[&_td]:py-3 " +
@@ -118,22 +118,22 @@ export const ADMIN_FIELD_CLS =
   "[&_input]:font-[inherit] [&_input]:text-[13.5px] [&_input]:h-10 [&_input]:px-3 [&_input]:bg-white [&_input]:border [&_input]:border-[#e4e4e7] [&_input]:rounded-md [&_input]:text-zinc-900 [&_input]:outline-none [&_input]:transition-shadow " +
   "[&_input::placeholder]:text-zinc-400 " +
   "[&_input:hover:not(:focus):not(:disabled)]:border-zinc-300 " +
-  "[&_input:focus]:border-zinc-400 [&_input:focus]:shadow-[0_0_0_3px_rgba(24,24,27,0.06)] " +
+  "[&_input:focus]:border-[#2230C6] [&_input:focus]:shadow-[0_0_0_3px_rgba(34,48,198,0.12)] " +
   "[&_input:disabled]:bg-zinc-50 [&_input:disabled]:text-zinc-400 [&_input:disabled]:cursor-not-allowed " +
   "[&_textarea]:font-[inherit] [&_textarea]:text-[13.5px] [&_textarea]:py-2.5 [&_textarea]:px-3 [&_textarea]:bg-white [&_textarea]:border [&_textarea]:border-[#e4e4e7] [&_textarea]:rounded-md [&_textarea]:text-zinc-900 [&_textarea]:outline-none [&_textarea]:transition-shadow [&_textarea]:resize-y [&_textarea]:min-h-[96px] " +
   "[&_textarea::placeholder]:text-zinc-400 " +
   "[&_textarea:hover:not(:focus):not(:disabled)]:border-zinc-300 " +
-  "[&_textarea:focus]:border-zinc-400 [&_textarea:focus]:shadow-[0_0_0_3px_rgba(24,24,27,0.06)] " +
+  "[&_textarea:focus]:border-[#2230C6] [&_textarea:focus]:shadow-[0_0_0_3px_rgba(34,48,198,0.12)] " +
   "[&_textarea:disabled]:bg-zinc-50 [&_textarea:disabled]:text-zinc-400 [&_textarea:disabled]:cursor-not-allowed " +
   "[&_select]:font-[inherit] [&_select]:text-[13.5px] [&_select]:h-10 [&_select]:px-3 [&_select]:bg-white [&_select]:border [&_select]:border-[#e4e4e7] [&_select]:rounded-md [&_select]:text-zinc-900 [&_select]:outline-none [&_select]:transition-shadow " +
-  "[&_select:focus]:border-zinc-400 [&_select:focus]:shadow-[0_0_0_3px_rgba(24,24,27,0.06)] " +
+  "[&_select:focus]:border-[#2230C6] [&_select:focus]:shadow-[0_0_0_3px_rgba(34,48,198,0.12)] " +
   "max-[640px]:[&_input]:text-[16px] max-[640px]:[&_input]:h-11 max-[640px]:[&_input]:w-full max-[640px]:[&_input]:min-w-0 " +
   "max-[640px]:[&_textarea]:text-[16px] max-[640px]:[&_textarea]:w-full " +
   "max-[640px]:[&_select]:text-[16px] max-[640px]:[&_select]:h-11 max-[640px]:[&_select]:w-full max-[640px]:[&_select]:min-w-0 " +
   "max-[640px]:[&_label]:text-[13px]";
 
 export const ADMIN_CHECKBOX_CLS =
-  "flex items-center gap-2 text-[13.5px] text-zinc-700 [&_input]:w-4 [&_input]:h-4 [&_input]:accent-zinc-900 [&_input]:cursor-pointer " +
+  "flex items-center gap-2 text-[13.5px] text-zinc-700 [&_input]:w-4 [&_input]:h-4 [&_input]:accent-[#2230C6] [&_input]:cursor-pointer " +
   "max-[640px]:min-h-[40px] max-[640px]:gap-2.5 max-[640px]:[&_input]:w-[18px] max-[640px]:[&_input]:h-[18px]";
 
 export const ADMIN_FORM_ACTIONS_CLS =
@@ -153,7 +153,7 @@ export const ADMIN_BADGE_FEATURED_CLS = "!bg-amber-50 !text-amber-700";
 
 export const ADMIN_FILTERS_CLS =
   "flex gap-2.5 items-center flex-wrap mb-4 " +
-  "[&_input]:font-[inherit] [&_input]:text-[13px] [&_input]:h-9 [&_input]:px-3 [&_input]:bg-white [&_input]:border [&_input]:border-[#e4e4e7] [&_input]:rounded-md [&_input]:min-w-[260px] [&_input]:outline-none [&_input]:transition-shadow [&_input::placeholder]:text-zinc-400 [&_input:focus]:border-zinc-400 [&_input:focus]:shadow-[0_0_0_3px_rgba(24,24,27,0.06)] " +
+  "[&_input]:font-[inherit] [&_input]:text-[13px] [&_input]:h-9 [&_input]:px-3 [&_input]:bg-white [&_input]:border [&_input]:border-[#e4e4e7] [&_input]:rounded-md [&_input]:min-w-[260px] [&_input]:outline-none [&_input]:transition-shadow [&_input::placeholder]:text-zinc-400 [&_input:focus]:border-[#2230C6] [&_input:focus]:shadow-[0_0_0_3px_rgba(34,48,198,0.12)] " +
   "[&_select]:font-[inherit] [&_select]:text-[13px] [&_select]:h-9 [&_select]:px-3 [&_select]:bg-white [&_select]:border [&_select]:border-[#e4e4e7] [&_select]:rounded-md [&_select]:outline-none " +
   "max-[640px]:gap-2 max-[640px]:items-stretch max-[640px]:[&>*]:w-full max-[640px]:[&>*]:min-w-0 max-[640px]:[&>span]:w-auto " +
   "max-[640px]:[&_input]:text-[16px] max-[640px]:[&_input]:h-11 max-[640px]:[&_input]:!min-w-0 max-[640px]:[&_input]:w-full " +
@@ -163,7 +163,7 @@ export const ADMIN_TABS_CLS =
   "flex gap-1 border-b border-[#ececef] mb-6 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden " +
   "[&_button]:bg-transparent [&_button]:border-0 [&_button]:font-[inherit] [&_button]:text-[13.5px] [&_button]:font-medium [&_button]:py-2.5 [&_button]:px-3.5 [&_button]:cursor-pointer [&_button]:text-zinc-500 [&_button]:border-b-2 [&_button]:border-transparent [&_button]:-mb-px [&_button]:transition-colors [&_button]:whitespace-nowrap [&_button]:shrink-0 " +
   "[&_button:hover]:text-zinc-900 " +
-  "[&_button.is-active]:text-zinc-900 [&_button.is-active]:!border-b-zinc-900 " +
+  "[&_button.is-active]:text-[#1A26A0] [&_button.is-active]:!border-b-[#2230C6] " +
   "max-[980px]:[-webkit-overflow-scrolling:touch] max-[980px]:[overscroll-behavior-x:contain] " +
   "max-[640px]:mb-4 max-[640px]:[&_button]:min-h-[44px] max-[640px]:[&_button]:px-3";
 

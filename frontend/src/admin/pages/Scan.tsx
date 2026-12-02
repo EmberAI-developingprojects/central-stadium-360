@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { timeText } from "../lib/dates";
 import jsQR from "jsqr";
 import type { KioskEvent, KioskScanResult, ScanVerdict } from "@cs360/shared";
 import { api } from "../../lib/api";
@@ -53,7 +54,7 @@ function clockTime(iso: string | null): string {
   const d = new Date(iso);
   return Number.isNaN(d.getTime())
     ? ""
-    : d.toLocaleTimeString("mn-MN", { hour: "2-digit", minute: "2-digit" });
+    : timeText(d);
 }
 
 function normalizeCode(raw: string): string {
@@ -459,7 +460,7 @@ export default function Scan() {
           </div>
 
           <div className="bg-white border border-[#ececef] rounded-xl p-5 max-[640px]:p-4">
-            <div className="text-[11px] text-zinc-500 uppercase tracking-[.06em] font-medium mb-3">
+            <div className="text-[12px] text-zinc-500 font-medium mb-3">
               Кодыг гараар оруулах
             </div>
             <div className={`${ADMIN_FIELD_CLS} !flex-row !items-center gap-2`}>
@@ -575,7 +576,7 @@ function ScanHistory({
   return (
     <aside className="bg-white border border-[#ececef] rounded-xl p-4 self-start">
       <div className="flex items-center justify-between gap-2 mb-3">
-        <span className="text-[11px] text-zinc-500 uppercase tracking-[.06em] font-medium">
+        <span className="text-[12px] text-zinc-500 font-medium">
           Уншуулсан тасалбар
         </span>
         {entries.length > 0 && (

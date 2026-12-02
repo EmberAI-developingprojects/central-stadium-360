@@ -262,7 +262,7 @@ export default function DatePicker({
             {WEEKDAYS.map((w, i) => (
               <div
                 key={w}
-                className={`h-7 grid place-items-center text-[11px] font-semibold uppercase tracking-[.06em] ${i >= 5 ? "text-zinc-400" : "text-zinc-500"}`}
+                className={`h-7 grid place-items-center text-[12px] font-semibold ${i >= 5 ? "text-zinc-400" : "text-zinc-500"}`}
               >
                 {w}
               </div>

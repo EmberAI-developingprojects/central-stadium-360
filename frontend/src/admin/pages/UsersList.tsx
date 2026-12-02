@@ -186,7 +186,7 @@ export default function UsersList() {
       {!users ? (
         <SkeletonStatGrid count={4} />
       ) : users.length > 0 ? (
-        <div className="grid gap-3 mb-5 [grid-template-columns:repeat(4,minmax(0,1fr))] max-[980px]:[grid-template-columns:repeat(2,minmax(0,1fr))] max-[480px]:[grid-template-columns:minmax(0,1fr)]">
+        <div className="grid gap-3 mb-5 [grid-template-columns:repeat(4,minmax(0,1fr))] max-[980px]:[grid-template-columns:repeat(2,minmax(0,1fr))]">
           <StatCard
             label="Нийт хэрэглэгч"
             value={stats.total.toString()}
@@ -282,7 +282,7 @@ export default function UsersList() {
               onClick={() => setFilter(key)}
               className={`px-3 h-8 rounded text-[12.5px] font-medium transition-colors ${
                 filter === key
-                  ? "bg-zinc-900 text-white"
+                  ? "bg-[#E4E7FA] text-[#1A26A0]"
                   : "text-zinc-600 hover:text-zinc-900"
               }`}
             >
@@ -819,7 +819,7 @@ function StatCard({
           : "text-zinc-900";
   return (
     <div className="bg-white border border-[#ececef] rounded-xl p-4">
-      <span className="text-[11px] text-zinc-500 uppercase tracking-[.06em] font-medium">
+      <span className="text-[12px] text-zinc-500 font-medium">
         {label}
       </span>
       <div

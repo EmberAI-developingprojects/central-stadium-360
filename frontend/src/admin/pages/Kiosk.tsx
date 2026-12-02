@@ -5,6 +5,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { dateText, timeText } from "../lib/dates";
 import type {
   AdminAdmissionEvent,
   AdminAdmissionReport,
@@ -57,15 +58,8 @@ function formatDateTime(iso: string | null | undefined): {
   if (Number.isNaN(d.getTime()))
     return { primary: iso.slice(0, 10), secondary: "" };
   return {
-    primary: d.toLocaleDateString("mn-MN", {
-      year: "numeric",
-      month: "short",
-      day: "2-digit",
-    }),
-    secondary: d.toLocaleTimeString("mn-MN", {
-      hour: "2-digit",
-      minute: "2-digit",
-    }),
+    primary: dateText(d),
+    secondary: timeText(d),
   };
 }
 
@@ -75,10 +69,10 @@ export default function Kiosk() {
     <>
       <div className={ADMIN_PAGE_HEADER_CLS}>
         <div>
-          <h2>Касс — борлуулалтын тайлан</h2>
+          <h2>Киоск — борлуулалтын тайлан</h2>
           <p>
-            Арга хэмжээний дүүргэлт, орлого, кассын тооцоо, борлуулалтын түүх.
-            Тасалбар зарах үйлдэл нь касс дээр өөр дээр нь хийгдэнэ.
+            Арга хэмжээний дүүргэлт, орлого, киоскийн тооцоо, борлуулалтын түүх.
+            Тасалбар зарах үйлдэл нь киоск дээр өөр дээр нь хийгдэнэ.
           </p>
         </div>
       </div>
@@ -214,7 +208,7 @@ function SellThroughPanel() {
       ) : report.events.length === 0 ? (
         <div className={ADMIN_EMPTY_CLS}>
           <strong>Арга хэмжээ алга</strong>
-          Касс дээр зарж буй арга хэмжээ одоогоор алга байна.
+          Киоск дээр зарж буй арга хэмжээ одоогоор алга байна.
         </div>
       ) : (
         <>
@@ -476,7 +470,7 @@ function ReconciliationPanel() {
               sub="зарагдсан"
             />
             <div className="bg-white border border-[#ececef] rounded-xl p-4">
-              <span className="text-[11px] text-zinc-500 uppercase tracking-[.06em] font-medium">
+              <span className="text-[12px] text-zinc-500 font-medium">
                 Төлбөрийн хэлбэр
               </span>
               <div className="mt-3 h-2 w-full rounded-full bg-zinc-100 overflow-hidden flex">
@@ -507,7 +501,7 @@ function ReconciliationPanel() {
                 <table className={ADMIN_TABLE_CLS}>
                   <thead>
                     <tr>
-                      <th>Касс / Ажилтан</th>
+                      <th>Киоск / Ажилтан</th>
                       <th style={{ textAlign: "center" }}>Захиалга</th>
                       <th style={{ textAlign: "center" }}>Тасалбар</th>
                       <th style={{ textAlign: "right" }}>QPay</th>
@@ -626,7 +620,7 @@ function Segmented<T extends string>({
           onClick={() => onChange(key)}
           className={`px-3 h-8 rounded text-[12.5px] font-medium transition-colors max-[640px]:grow max-[640px]:min-h-[40px] max-[640px]:text-[13px] ${
             value === key
-              ? "bg-zinc-900 text-white"
+              ? "bg-[#E4E7FA] text-[#1A26A0]"
               : "text-zinc-600 hover:text-zinc-900"
           }`}
         >
@@ -708,7 +702,7 @@ function AdmissionPanel() {
       ) : report.events.length === 0 ? (
         <div className={ADMIN_EMPTY_CLS}>
           <strong>Арга хэмжээ алга</strong>
-          Касс дээр зарж буй арга хэмжээ одоогоор алга байна.
+          Киоск дээр зарж буй арга хэмжээ одоогоор алга байна.
         </div>
       ) : (
         <>
@@ -847,7 +841,7 @@ function RecentScans({ report }: { report: AdminAdmissionReport }) {
   return (
     <aside className="bg-white border border-[#ececef] rounded-xl p-4 self-start">
       <div className="flex items-center justify-between mb-3">
-        <span className="text-[11px] text-zinc-500 uppercase tracking-[.06em] font-medium">
+        <span className="text-[12px] text-zinc-500 font-medium">
           Сүүлийн нэвтрэлт
         </span>
       </div>
@@ -1004,7 +998,7 @@ function SalesPanel() {
               onClick={() => setStatus(key)}
               className={`px-3 h-8 rounded text-[12.5px] font-medium transition-colors max-[640px]:grow max-[640px]:min-h-[40px] max-[640px]:text-[13px] ${
                 status === key
-                  ? "bg-zinc-900 text-white"
+                  ? "bg-[#E4E7FA] text-[#1A26A0]"
                   : "text-zinc-600 hover:text-zinc-900"
               }`}
             >
@@ -1211,7 +1205,7 @@ function StatCard({
 }) {
   return (
     <div className="bg-white border border-[#ececef] rounded-xl p-4 max-[640px]:min-w-0">
-      <span className="text-[11px] text-zinc-500 uppercase tracking-[.06em] font-medium">
+      <span className="text-[12px] text-zinc-500 font-medium">
         {label}
       </span>
       <div className="text-[22px] font-semibold tracking-[-0.02em] leading-none mt-2 text-zinc-900 max-[640px]:text-[20px] max-[640px]:leading-tight max-[640px]:break-words">
@@ -1306,7 +1300,7 @@ function OrderDetailModal({
               </div>
 
               <div>
-                <div className="text-[11px] text-zinc-500 uppercase tracking-[.06em] font-medium mb-2">
+                <div className="text-[12px] text-zinc-500 font-medium mb-2">
                   Захиалсан төрөл
                 </div>
                 <div className="flex flex-col gap-1.5">
@@ -1331,7 +1325,7 @@ function OrderDetailModal({
               </div>
 
               <div>
-                <div className="text-[11px] text-zinc-500 uppercase tracking-[.06em] font-medium mb-2">
+                <div className="text-[12px] text-zinc-500 font-medium mb-2">
                   Тасалбар ({order.tickets.length})
                 </div>
                 {order.tickets.length === 0 ? (
@@ -1376,7 +1370,7 @@ function OrderDetailModal({
 function Meta({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="max-[640px]:min-w-0">
-      <div className="text-[11px] text-zinc-500 uppercase tracking-[.06em] font-medium mb-1">
+      <div className="text-[12px] text-zinc-500 font-medium mb-1">
         {label}
       </div>
       <div className="text-zinc-900 max-[640px]:[overflow-wrap:anywhere]">

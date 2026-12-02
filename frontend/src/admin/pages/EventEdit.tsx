@@ -377,7 +377,7 @@ export default function EventEdit() {
               )}
               {form.showOnKiosk && (
                 <span className="inline-flex items-center h-[22px] px-2 rounded-md text-[11.5px] font-medium ring-1 ring-inset bg-amber-50 text-amber-700 ring-amber-100">
-                  Касс
+                  Киоск
                 </span>
               )}
             </div>
@@ -877,7 +877,7 @@ export default function EventEdit() {
                       Тасалбарын төрлүүд
                     </h3>
                     <p className={CARD_HEAD_DESC_CLS}>
-                      Касс дээр зарагдах төрлүүд — нэр, үнэ, багтаамжаа чөлөөтэй
+                      Киоск дээр зарагдах төрлүүд — нэр, үнэ, багтаамжаа чөлөөтэй
                       тохируулна. Доод талын «Хадгалах» товч бүгдийг хамт
                       хадгална.
                     </p>

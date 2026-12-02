@@ -299,7 +299,7 @@ export default function EventDetail() {
               </span>
               {kioskOnly && (
                 <span className="inline-flex items-center py-0.5 px-2 rounded-full text-[11px] font-medium ring-1 ring-inset bg-amber-50 text-amber-700 ring-amber-100">
-                  Касс
+                  Киоск
                 </span>
               )}
             </div>
@@ -338,7 +338,7 @@ export default function EventDetail() {
             <div className={STAT_LABEL_CLS}>Зарагдсан тасалбар</div>
             <div className={STAT_VALUE_CLS}>{kioskSales?.sold ?? 0}</div>
             <div className="text-[12px] text-zinc-500 mt-1">
-              төлөгдсөн, касс дээр
+              төлөгдсөн, киоск дээр
             </div>
           </div>
           <div className={STAT_CARD_CLS}>
@@ -434,7 +434,7 @@ export default function EventDetail() {
           <header className={CARD_HEAD_CLS}>
             <div>
               <h3 className={CARD_HEAD_TITLE_CLS}>
-                Тасалбарын төрлүүд — касс
+                Тасалбарын төрлүүд — киоск
               </h3>
               <p className={CARD_HEAD_DESC_CLS}>
                 Төлөгдсөн борлуулалт төрөл тус бүрээр.
@@ -444,7 +444,7 @@ export default function EventDetail() {
               to="/admin/kiosk"
               className="text-[12.5px] text-zinc-500 hover:text-zinc-900 underline underline-offset-[3px] decoration-zinc-300 max-[640px]:inline-flex max-[640px]:items-center max-[640px]:min-h-[40px]"
             >
-              Кассын тайлан →
+              Киоскийн тайлан →
             </Link>
           </header>
           {!kioskSales || kioskSales.zones.length === 0 ? (

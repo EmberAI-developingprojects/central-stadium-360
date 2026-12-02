@@ -28,32 +28,18 @@ import {
 } from "../_adminStyles";
 
 const MONTHS_ABBR = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
-const MONTHS_FULL = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
+  "1-р сар",
+  "2-р сар",
+  "3-р сар",
+  "4-р сар",
+  "5-р сар",
+  "6-р сар",
+  "7-р сар",
+  "8-р сар",
+  "9-р сар",
+  "10-р сар",
+  "11-р сар",
+  "12-р сар",
 ];
 
 function pct(curr: number, prev: number): number {
@@ -343,10 +329,10 @@ export default function Dashboard() {
               lineHeight: 1.2,
             }}
           >
-            Нийт бүртгэлтэй хэрэглэгчдийн тоо
+            Хяналт
           </h2>
           <p style={{ margin: "4px 0 0", fontSize: 13, color: "#71717a" }}>
-            Орлого, захиалга, шинэ хэрэглэгчдийн товч хураангуй.
+            Хэрэглэгч, захиалга, тасалбарын борлуулалт.
           </p>
         </div>
         <div
@@ -389,7 +375,6 @@ export default function Dashboard() {
           label="Нийт хэрэглэгч"
           value={derived.totalUsers.toLocaleString()}
           badge={null}
-          blue
           icon={<IconUsers />}
         />
         <StatCard
@@ -423,7 +408,7 @@ export default function Dashboard() {
           >
             <div className="max-[640px]:min-w-0">
               <div style={{ fontSize: 13, fontWeight: 600, color: "#111" }}>
-                Ticket борлуулалт
+                Тасалбар борлуулалт
               </div>
               <div
                 className="max-[640px]:[overflow-wrap:anywhere]"
@@ -494,9 +479,7 @@ export default function Dashboard() {
                   fontSize: 11,
                   fontWeight: 600,
                   color: "#71717a",
-                  textTransform: "uppercase",
-                  letterSpacing: "0.06em",
-                }}
+                                  }}
               >
                 Тоглолтоор шүүх
               </div>
@@ -573,7 +556,7 @@ export default function Dashboard() {
               }}
             >
               <SummaryStat
-                label="Зарагдсан ticket"
+                label="Зарагдсан тасалбар"
                 value={selectedSummary.ticketCount.toLocaleString()}
               />
               <SummaryStat
@@ -629,35 +612,6 @@ export default function Dashboard() {
                 Худалдан авагчдын дунд үзсэн / үзээгүй хувь
               </div>
             </div>
-            <span
-              aria-hidden="true"
-              style={{
-                flex: "none",
-                width: 32,
-                height: 32,
-                borderRadius: 10,
-                background:
-                  "linear-gradient(135deg,rgba(34,48,198,0.10),rgba(68,81,220,0.04))",
-                color: "#2230C6",
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" />
-                <circle cx="12" cy="12" r="3" />
-              </svg>
-            </span>
           </div>
 
           <div
@@ -695,76 +649,6 @@ export default function Dashboard() {
             />
           </div>
 
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "1fr 1fr",
-              gap: 10,
-              marginTop: 2,
-            }}
-          >
-            <div
-              style={{
-                borderRadius: 12,
-                background: "#fafafa",
-                border: "1px solid #f1f1f4",
-                padding: "10px 12px",
-              }}
-            >
-              <div
-                style={{
-                  fontSize: 11,
-                  color: "#71717a",
-                  marginBottom: 4,
-                  letterSpacing: "0.02em",
-                }}
-              >
-                Худалдан авсан
-              </div>
-              <div
-                style={{
-                  fontSize: 19,
-                  fontWeight: 700,
-                  color: "#0f172a",
-                  fontVariantNumeric: "tabular-nums",
-                  letterSpacing: "-0.01em",
-                }}
-              >
-                {derived.uniqueBuyers.toLocaleString()}
-              </div>
-            </div>
-            <div
-              style={{
-                borderRadius: 12,
-                background: "#fafafa",
-                border: "1px solid #f1f1f4",
-                padding: "10px 12px",
-                textAlign: "right",
-              }}
-            >
-              <div
-                style={{
-                  fontSize: 11,
-                  color: "#71717a",
-                  marginBottom: 4,
-                  letterSpacing: "0.02em",
-                }}
-              >
-                Үзсэн
-              </div>
-              <div
-                style={{
-                  fontSize: 19,
-                  fontWeight: 700,
-                  color: "#0f172a",
-                  fontVariantNumeric: "tabular-nums",
-                  letterSpacing: "-0.01em",
-                }}
-              >
-                {derived.watchedPct}%
-              </div>
-            </div>
-          </div>
         </div>
       </div>
 
@@ -840,10 +724,10 @@ export default function Dashboard() {
                           width: 30,
                           height: 30,
                           borderRadius: "50%",
-                          background: "linear-gradient(135deg,#2230C6,#4451DC)",
+                          background: "#E4E7FA",
                           display: "grid",
                           placeItems: "center",
-                          color: "#fff",
+                          color: "#1A26A0",
                           fontSize: 11,
                           fontWeight: 600,
                           flexShrink: 0,
@@ -866,7 +750,7 @@ export default function Dashboard() {
                     <span
                       className={`${ADMIN_BADGE_CLS} ${u.role === "admin" ? "!bg-violet-50 !text-violet-700" : ""}`}
                     >
-                      {u.role || "user"}
+                      {u.role === "admin" ? "Админ" : u.role === "scanner" ? "Шалгагч" : "Хэрэглэгч"}
                     </span>
                   </td>
                   <td style={{ color: "#71717a" }}>
@@ -889,7 +773,7 @@ export default function Dashboard() {
                   <div className="flex items-center gap-2.5">
                     <span
                       aria-hidden="true"
-                      className="w-[30px] h-[30px] shrink-0 rounded-full [background:linear-gradient(135deg,#2230C6,#4451DC)] grid place-items-center text-white text-[11px] font-semibold"
+                      className="w-[30px] h-[30px] shrink-0 rounded-full bg-[#E4E7FA] grid place-items-center text-[#1A26A0] text-[11px] font-semibold"
                     >
                       {(u.fullname || u.identifier || "?")
                         .slice(0, 1)
@@ -905,7 +789,7 @@ export default function Dashboard() {
                   <span
                     className={`${ADMIN_BADGE_CLS} ${u.role === "admin" ? "!bg-violet-50 !text-violet-700" : ""}`}
                   >
-                    {u.role || "user"}
+                    {u.role === "admin" ? "Админ" : u.role === "scanner" ? "Шалгагч" : "Хэрэглэгч"}
                   </span>
                 </div>
                 <div className={ADMIN_MOBILE_ROW_CLS}>
@@ -931,21 +815,19 @@ function StatCard({
   label,
   value,
   badge,
-  blue = false,
   icon,
 }: {
   label: string;
   value: string;
   badge: number | null;
-  blue?: boolean;
   icon: React.ReactNode;
 }) {
   return (
     <div
       className="max-[980px]:min-w-0 max-[480px]:!px-4"
       style={{
-        background: blue ? "linear-gradient(135deg,#2230C6,#4451DC)" : "#fff",
-        border: blue ? "none" : "1px solid #ececef",
+        background: "#fff",
+        border: "1px solid #ececef",
         borderRadius: 14,
         padding: "18px 20px",
         display: "flex",
@@ -966,9 +848,7 @@ function StatCard({
           style={{
             fontSize: 11,
             fontWeight: 600,
-            textTransform: "uppercase",
-            letterSpacing: "0.06em",
-            color: blue ? "rgba(255,255,255,.7)" : "#71717a",
+                        color: "#71717a",
           }}
         >
           {label}
@@ -979,10 +859,10 @@ function StatCard({
             width: 30,
             height: 30,
             borderRadius: 8,
-            background: blue ? "rgba(255,255,255,.18)" : "#f4f4f5",
+            background: "#EEF0FD",
             display: "grid",
             placeItems: "center",
-            color: blue ? "#fff" : "#71717a",
+            color: "#2230C6",
           }}
         >
           {icon}
@@ -995,7 +875,7 @@ function StatCard({
           fontWeight: 700,
           letterSpacing: "-0.02em",
           lineHeight: 1,
-          color: blue ? "#fff" : "#111",
+          color: "#111",
         }}
       >
         {value}
@@ -1030,144 +910,40 @@ type BarDatum = {
 };
 
 function BarChart({ bars, maxVal }: { bars: BarDatum[]; maxVal: number }) {
-  const [tooltip, setTooltip] = useState<{
-    i: number;
-    x: number;
-    y: number;
-  } | null>(null);
-  const H = 160;
-  const BAR_W = 28;
-  const GAP = 12;
-  const PL = 36;
-  const PR = 8;
-  const totalW = PL + bars.length * (BAR_W + GAP) - GAP + PR;
-  const MAX_H = H - 24;
-
+  if (bars.every((b) => b.revenue === 0)) {
+    return (
+      <div className="h-[240px] grid place-items-center text-[13px] text-zinc-500">
+        Энэ хугацаанд борлуулалт алга.
+      </div>
+    );
+  }
   return (
-    <div style={{ position: "relative" }}>
-      <svg
-        viewBox={`0 0 ${totalW} ${H + 24}`}
-        preserveAspectRatio="xMidYMid meet"
-        className="max-[980px]:max-w-full max-[640px]:!h-auto"
-        style={{ width: "100%", height: H + 24, display: "block" }}
-        onMouseLeave={() => setTooltip(null)}
-      >
-        {[0, 0.25, 0.5, 0.75, 1].map((f) => {
-          const y = 4 + MAX_H - f * MAX_H;
-          return (
-            <g key={f}>
-              <line
-                x1={PL - 4}
-                y1={y}
-                x2={totalW - PR}
-                y2={y}
-                stroke="#f0f0f0"
-                strokeWidth="1"
-              />
-              <text
-                x={PL - 6}
-                y={y + 4}
-                fontSize="8"
-                fill="#aaa"
-                textAnchor="end"
-              >
-                {maxVal > 0 ? Math.round((f * maxVal) / 1000) + "k" : "0"}
-              </text>
-            </g>
-          );
-        })}
-
-        {bars.map((b, i) => {
-          const barH = maxVal > 0 ? (b.revenue / maxVal) * MAX_H : 0;
-          const x = PL + i * (BAR_W + GAP);
-          const y = 4 + MAX_H - barH;
-          const isHovered = tooltip?.i === i;
-          return (
-            <g
-              key={i}
-              onMouseEnter={(e) => {
-                const svg = (e.target as SVGElement).closest("svg")!;
-                const rect = svg.getBoundingClientRect();
-                const px = rect.left + (x + BAR_W / 2) * (rect.width / totalW);
-                const py = rect.top + y * (rect.height / (H + 24));
-                setTooltip({ i, x: px, y: py });
-              }}
-              style={{ cursor: "pointer" }}
-            >
-              <rect
-                x={x}
-                y={4}
-                width={BAR_W}
-                height={MAX_H}
-                rx={5}
-                fill="#f4f4f5"
-              />
-
-              {barH > 0 && (
-                <rect
-                  x={x}
-                  y={y}
-                  width={BAR_W}
-                  height={barH}
-                  rx={5}
-                  fill={b.isCurrent || isHovered ? "url(#barGrad)" : "#e0e3fa"}
-                  opacity={isHovered ? 1 : 0.9}
+    <div
+      className="grid gap-3 max-[640px]:gap-1.5"
+      style={{ gridTemplateColumns: `repeat(${bars.length}, minmax(0, 1fr))` }}
+    >
+      {bars.map((b, i) => (
+        <div
+          key={i}
+          className="group flex flex-col min-w-0"
+          title={`${b.label}: ${b.count} тасалбар, ${money(b.revenue)}`}
+        >
+          <div className="h-[230px] flex flex-col justify-end items-stretch border-b border-[#e4e4e7]">
+            {b.revenue > 0 && (
+              <>
+                <span className="text-center text-[11.5px] font-medium text-zinc-700 tabular-nums mb-1 truncate">
+                  {Math.round(b.revenue / 1000).toLocaleString()}k
+                </span>
+                <span
+                  className="block rounded-t-[4px] bg-[#2230C6] group-hover:bg-[#1A26A0] transition-colors"
+                  style={{ height: `${Math.max(2, (b.revenue / maxVal) * 195)}px` }}
                 />
-              )}
-
-              <text
-                x={x + BAR_W / 2}
-                y={H + 18}
-                fontSize="9"
-                fill="#aaa"
-                textAnchor="middle"
-              >
-                {b.label}
-              </text>
-            </g>
-          );
-        })}
-
-        <defs>
-          <linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#4451DC" />
-            <stop offset="100%" stopColor="#2230C6" />
-          </linearGradient>
-        </defs>
-      </svg>
-
-      {tooltip !== null &&
-        (() => {
-          const b = bars[tooltip.i];
-          return (
-            <div
-              className="max-[640px]:!whitespace-normal max-[640px]:!max-w-[min(220px,calc(100vw-24px))]"
-              style={{
-                position: "fixed",
-                left: tooltip.x,
-                top: tooltip.y - 8,
-                transform: "translate(-50%, -100%)",
-                background: "#111",
-                color: "#fff",
-                borderRadius: 8,
-                padding: "8px 12px",
-                fontSize: 12,
-                zIndex: 999,
-                pointerEvents: "none",
-                whiteSpace: "nowrap",
-                boxShadow: "0 4px 16px rgba(0,0,0,.25)",
-              }}
-            >
-              <div style={{ fontWeight: 600, marginBottom: 4 }}>{b.label}</div>
-              <div style={{ color: "#aaa" }}>
-                Борлуулалт: <b style={{ color: "#fff" }}>{b.count}</b>
-              </div>
-              <div style={{ color: "#aaa" }}>
-                Орлого: <b style={{ color: "#fff" }}>{money(b.revenue)}</b>
-              </div>
-            </div>
-          );
-        })()}
+              </>
+            )}
+          </div>
+          <span className="mt-2 text-center text-[11.5px] text-zinc-500 truncate">{b.label}</span>
+        </div>
+      ))}
     </div>
   );
 }
@@ -1187,7 +963,6 @@ function DonutChart({
   const c = 2 * Math.PI * r;
   const p = Math.max(0, Math.min(percent, 100)) / 100;
   const watchedLen = c * p;
-  const gradId = "donut-watched-gradient";
 
   return (
     <svg
@@ -1196,12 +971,6 @@ function DonutChart({
       className="max-[980px]:max-w-full max-[640px]:!w-full max-[640px]:!h-auto max-[640px]:!max-w-[184px]"
       style={{ width: 184, height: 184 }}
     >
-      <defs>
-        <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#2230C6" />
-          <stop offset="100%" stopColor="#4451DC" />
-        </linearGradient>
-      </defs>
       <circle
         cx={cx}
         cy={cy}
@@ -1228,7 +997,7 @@ function DonutChart({
           cy={cy}
           r={r}
           fill="none"
-          stroke={`url(#${gradId})`}
+          stroke="#2230C6"
           strokeWidth="20"
           strokeDasharray={`${watchedLen} ${c - watchedLen}`}
           strokeLinecap="round"

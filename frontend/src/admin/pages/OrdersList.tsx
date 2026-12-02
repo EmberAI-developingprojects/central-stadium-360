@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { dateText, timeText } from "../lib/dates";
 import { Link } from "react-router-dom";
 import { listOrders } from "../../data/store";
 import type { OrderRecord, OrderStatus } from "../../data/store";
@@ -45,15 +46,8 @@ function formatPurchasedAt(iso: string | undefined): {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime()))
     return { primary: iso.slice(0, 10), secondary: "" };
-  const primary = d.toLocaleDateString("mn-MN", {
-    year: "numeric",
-    month: "short",
-    day: "2-digit",
-  });
-  const time = d.toLocaleTimeString("mn-MN", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const primary = dateText(d);
+  const time = timeText(d);
   return { primary, secondary: time };
 }
 
@@ -101,7 +95,7 @@ export default function OrdersList() {
       {!allOrders ? (
         <SkeletonStatGrid count={2} />
       ) : allOrders.length > 0 ? (
-        <div className="grid gap-3 mb-5 [grid-template-columns:repeat(2,minmax(0,1fr))] max-[980px]:[grid-template-columns:1fr]">
+        <div className="grid gap-3 mb-5 [grid-template-columns:repeat(2,minmax(0,1fr))]">
           <StatCard label="Нийт захиалга" value={stats.total.toString()} />
           <StatCard
             label="Буцаалт"
@@ -174,7 +168,7 @@ export default function OrdersList() {
               onClick={() => setStatus(key)}
               className={`px-3 h-8 rounded text-[12.5px] font-medium transition-colors ${
                 status === key
-                  ? "bg-zinc-900 text-white"
+                  ? "bg-[#E4E7FA] text-[#1A26A0]"
                   : "text-zinc-600 hover:text-zinc-900"
               }`}
             >
@@ -239,10 +233,6 @@ export default function OrdersList() {
               </thead>
               <tbody>
                 {orders.map((o) => {
-                  const userInitial = (o.user || "?")
-                    .trim()
-                    .charAt(0)
-                    .toUpperCase();
                   const purchasedAt = formatPurchasedAt(o.purchasedAt);
                   return (
                     <tr key={o.code} className="group">
@@ -251,12 +241,7 @@ export default function OrdersList() {
                           to={`/admin/orders/${o.code}`}
                           className="inline-flex items-center gap-1.5 font-mono text-[12px] text-zinc-900 no-underline group-hover:text-zinc-700"
                         >
-                          <span className="inline-flex h-5 w-5 items-center justify-center rounded bg-zinc-100 text-zinc-500">
-                            #
-                          </span>
-                          <span className="font-semibold tracking-tight">
-                            {o.code}
-                          </span>
+                          <span title={o.code}>{o.code.slice(0, 8)}</span>
                         </Link>
                       </td>
                       <td>
@@ -287,7 +272,7 @@ export default function OrdersList() {
                             </span>
                           )}
                           <div className="min-w-0">
-                            <div className="text-zinc-900 font-medium truncate">
+                            <div className="text-zinc-900 font-medium truncate max-w-[220px]">
                               {o.title || "—"}
                             </div>
                           </div>
@@ -295,13 +280,7 @@ export default function OrdersList() {
                       </td>
                       <td>
                         <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className="shrink-0 inline-flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-zinc-200 to-zinc-100 text-zinc-700 text-[11px] font-semibold ring-1 ring-inset ring-zinc-200"
-                            aria-hidden="true"
-                          >
-                            {userInitial}
-                          </span>
-                          <span className="text-zinc-700 truncate">
+                          <span className="text-zinc-700 truncate max-w-[180px]">
                             {o.user || "—"}
                           </span>
                         </div>
@@ -317,7 +296,7 @@ export default function OrdersList() {
                         {o.paymentName || o.payment || "—"}
                       </td>
                       <td>
-                        <div className="text-zinc-900 tabular-nums">
+                        <div className="text-zinc-900 tabular-nums whitespace-nowrap">
                           {purchasedAt.primary}
                         </div>
                         {purchasedAt.secondary && (
@@ -369,7 +348,7 @@ export default function OrdersList() {
                       to={`/admin/orders/${o.code}`}
                       className="font-mono tracking-tight no-underline"
                     >
-                      #{o.code}
+                      <span title={o.code}>{o.code.slice(0, 8)}</span>
                     </Link>
                     <StatusBadge status={o.status} />
                   </div>
@@ -445,7 +424,7 @@ function StatCard({
         : "text-zinc-900";
   return (
     <div className="bg-white border border-[#ececef] rounded-xl p-4">
-      <span className="text-[11px] text-zinc-500 uppercase tracking-[.06em] font-medium">
+      <span className="text-[12px] text-zinc-500 font-medium">
         {label}
       </span>
       <div

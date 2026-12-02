@@ -212,12 +212,12 @@ function SessionTable({
   onCash?: (s: AdminRinkSession) => void;
 }) {
   return (
-    <div className={ADMIN_CARD_CLS}>
-      <h3>
+    <section>
+      <h3 className="m-0 mb-2.5 text-[14px] font-semibold text-zinc-900">
         {title} <span className="text-zinc-400 font-normal">({rows.length})</span>
       </h3>
       {rows.length === 0 ? (
-        <div className={ADMIN_EMPTY_CLS}>Алга</div>
+        <div className={ADMIN_EMPTY_CLS}>{kind === "active" ? "Одоогоор гулгаж буй хүн алга." : "Өнөөдөр дууссан тасалбар алга."}</div>
       ) : (
         <div className={ADMIN_TABLE_WRAP_CLS}>
           <table className={ADMIN_TABLE_CLS}>
@@ -248,9 +248,10 @@ function SessionTable({
                           : "—"}
                     </td>
                     {kind === "overdue" && (
-                      <td>
-                        <button type="button" className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS}`} onClick={() => onCash?.(s)}>
-                          Бэлнээр төлсөн
+                      <td className="!pl-0">
+                        <button type="button" className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS} whitespace-nowrap`} onClick={() => onCash?.(s)}>
+                          <span className="max-[640px]:hidden">Бэлнээр төлсөн</span>
+                          <span className="hidden max-[640px]:inline">Бэлэн</span>
                         </button>
                       </td>
                     )}
@@ -272,7 +273,7 @@ function SessionTable({
           </table>
         </div>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -340,18 +341,18 @@ export default function Rink() {
           <p>Гутал түрээс, гулгаж буй хүмүүс, хэтэрсэн хугацааны төлбөр</p>
         </div>
         <Link to="/scanner" className={ADMIN_BTN_CLS}>
-          Шалгагчийн хэсэг / LED
+          Шалгагч ба LED
         </Link>
       </div>
 
       {live && (
-        <div className="grid grid-cols-5 gap-3 mb-4 max-[980px]:grid-cols-2">
+        <div className="grid grid-cols-5 gap-3 mb-5 max-[980px]:grid-cols-3 max-[640px]:grid-cols-2 max-[640px]:gap-2">
           {[
             ["Өнөөдөр зарагдсан", String(live.totals.sold_today)],
             ["Мөсөн дээр", String(live.totals.on_ice)],
             ["Төлбөр хүлээгдэж буй", String(live.totals.overdue)],
-            ["Нэмэлт — QPay", mnt(live.totals.overtime_paid_qpay)],
-            ["Нэмэлт — бэлэн", mnt(live.totals.overtime_paid_cash)],
+            ["Нэмэлт төлбөр, QPay", mnt(live.totals.overtime_paid_qpay)],
+            ["Нэмэлт төлбөр, бэлэн", mnt(live.totals.overtime_paid_cash)],
           ].map(([label, value]) => (
             <div key={label} className={ADMIN_STAT_CARD_CLS}>
               <div className="text-[12px] text-zinc-500">{label}</div>
@@ -365,8 +366,8 @@ export default function Rink() {
         <div className={ADMIN_TABS_CLS}>
           {(
             [
-              ["now", `Одоо гулгаж буй${live ? ` (${live.active.length + live.overdue.length})` : ""}`],
-              ["done", `Өнөөдөр дууссан${live ? ` (${live.done_today.length})` : ""}`],
+              ["now", `Одоо${live ? ` (${live.active.length + live.overdue.length})` : ""}`],
+              ["done", `Дууссан${live ? ` (${live.done_today.length})` : ""}`],
               ["settings", "Үнэ ба гутал"],
             ] as [TabId, string][]
           ).map(([id, label]) => (

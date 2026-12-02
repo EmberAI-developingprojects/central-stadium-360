@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { dateText, timeText, weekdayText } from "../lib/dates";
 import { Link } from "react-router-dom";
 import { deleteEvent, listAdminEvents, listOrders } from "../../data/store";
 import type { AdminEventRecord } from "../../data/store";
@@ -92,16 +93,9 @@ function formatDate(
   const d = new Date(startIso);
   if (Number.isNaN(d.getTime()))
     return { primary: fallback || "—", secondary: "" };
-  const primary = d.toLocaleDateString("mn-MN", {
-    year: "numeric",
-    month: "short",
-    day: "2-digit",
-  });
-  const time = d.toLocaleTimeString("mn-MN", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  const weekday = d.toLocaleDateString("mn-MN", { weekday: "short" });
+  const primary = dateText(d);
+  const time = timeText(d);
+  const weekday = weekdayText(d);
   return { primary, secondary: `${weekday} · ${time}` };
 }
 
@@ -149,9 +143,9 @@ function ChannelChips({ event }: { event: AdminEventRecord }) {
       {event.showOnKiosk && (
         <span
           className={`${CHIP_CLS} bg-amber-50 text-amber-700 ring-amber-100`}
-          title="Касс (kiosk) дээр нэмэгдсэн"
+          title="Киоск дээр нэмэгдсэн"
         >
-          Касс
+          Киоск
         </span>
       )}
       {!event.showOnWeb && !event.showOnKiosk && (
@@ -405,7 +399,7 @@ export default function EventsList() {
               [
                 ["all", "Бүгд"],
                 ["web", "Вэб"],
-                ["kiosk", "Касс"],
+                ["kiosk", "Киоск"],
                 ["live", "Шууд"],
                 ["upcoming", "Удахгүй"],
                 ["ended", "Дууссан"],
@@ -417,7 +411,7 @@ export default function EventsList() {
                 onClick={() => setStatusFilter(key)}
                 className={`px-3 h-8 rounded text-[12.5px] font-medium transition-colors ${
                   statusFilter === key
-                    ? "bg-zinc-900 text-white"
+                    ? "bg-[#E4E7FA] text-[#1A26A0]"
                     : "text-zinc-600 hover:text-zinc-900"
                 }`}
               >
@@ -774,7 +768,7 @@ function StatCard({
             <span className="relative inline-flex h-2 w-2 rounded-full bg-red-500" />
           </span>
         )}
-        <span className="text-[11px] text-zinc-500 uppercase tracking-[.06em] font-medium">
+        <span className="text-[12px] text-zinc-500 font-medium">
           {label}
         </span>
       </div>
