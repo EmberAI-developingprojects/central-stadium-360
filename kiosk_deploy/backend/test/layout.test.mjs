@@ -19,11 +19,11 @@ const kv = (spec) => Object.fromEntries(spec.blocks.filter((b) => b.type === 'kv
 const texts = (spec) => spec.blocks.filter((b) => b.type === 'text').map((b) => b.text);
 
 test('a rink slip shows size, duration and the masked phone, not a match date', () => {
-    const spec = ticketSpec({ ...base, rink: { durationMinutes: 120, phoneMasked: '99**22 34' } });
+    const spec = ticketSpec({ ...base, rink: { durationMinutes: 120, phoneMasked: '99***234' } });
     const rows = kv(spec);
     assert.equal(rows['Гутлын размер'], '38');
     assert.equal(rows['Гулгах хугацаа'], '2 цаг');
-    assert.equal(rows['Утас'], '99**22 34');
+    assert.equal(rows['Утас'], '99***234');
     assert.equal(rows['Тоглолтын огноо'], undefined);
     assert.equal(rows['Бүс'], undefined);
     assert.ok(texts(spec).includes('МӨСӨН ГУЛГУУРЫН ТАСАЛБАР'));
@@ -39,7 +39,7 @@ test('a rink slip handles odd durations and a missing phone', () => {
 });
 
 test('the compact rink slip drops price and purchase time (the receipt repeats them)', () => {
-    const rows = kv(ticketSpec({ ...base, compact: true, rink: { durationMinutes: 60, phoneMasked: '88**22 33' } }));
+    const rows = kv(ticketSpec({ ...base, compact: true, rink: { durationMinutes: 60, phoneMasked: '88***233' } }));
     assert.equal(rows['Үнэ'], undefined);
     assert.equal(rows['Худалдан авсан'], undefined);
     assert.equal(rows['Гулгах хугацаа'], '1 цаг');

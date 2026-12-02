@@ -11,37 +11,71 @@ import { minutesLeft, ubClock } from "./format";
 const REFRESH_MS = 10_000;
 const WARNING_MINUTES = 5;
 
-/** Rows keep one large size; a crowd that does not fit turns into pages. */
-const ROWS = 8;
-const PAGE_SIZE = ROWS * 2;
+// A crowd that does not fit gets one more column with smaller text. Only past
+// the last step does the board turn pages.
+const STEPS: { cols: number; rows: number }[] = [
+  { cols: 2, rows: 6 },
+  { cols: 3, rows: 8 },
+  { cols: 4, rows: 10 },
+  { cols: 5, rows: 12 },
+  { cols: 6, rows: 14 },
+];
 const PAGE_MS = 8_000;
+const BODY_VH = 76;
+const SIDE_VW = 3.4;
 
-function timeTone(left: number): string {
-  if (left < 0) return "text-[#C81E1E]";
-  if (left <= WARNING_MINUTES) return "text-[#B45309]";
-  return "text-[#0B1533]";
+function layoutFor(count: number) {
+  const step = STEPS.find((s) => count <= s.cols * s.rows) ?? STEPS[STEPS.length - 1];
+  const gap = step.cols === 2 ? 5 : 3;
+  const colVw = (100 - SIDE_VW * 2 - gap * (step.cols - 1)) / step.cols;
+  const rowVh = BODY_VH / step.rows;
+  return {
+    ...step,
+    gap,
+    rowVh,
+    showStatus: step.cols === 2,
+    // Phone text size: whatever fits the row and the column, every size hangs on it.
+    unit: `min(${rowVh * (step.cols === 2 ? 0.43 : 0.46)}vh, ${colVw / (step.cols === 2 ? 11.5 : 10.2)}vw)`,
+  };
+}
+
+function tone(left: number): string {
+  if (left < 0) return "text-[#DC2626]";
+  if (left <= WARNING_MINUTES) return "text-[#C2640A]";
+  return "text-[#00145C]";
 }
 
 type LiveRow = RinkBoardRow & { left: number };
 
-function BoardColumn({ rows }: { rows: LiveRow[] }) {
+function BoardColumn({ rows, layout }: { rows: LiveRow[]; layout: ReturnType<typeof layoutFor> }) {
   return (
-    <section className="min-w-0">
-      <div className="grid grid-cols-[1fr_0.7fr_1fr] items-center h-[6vh] text-[2.4vh] font-medium text-[#56617A] border-0 border-b-[0.3vh] border-solid border-[#0B1533]">
+    <section className="min-w-0" style={{ ["--u" as string]: layout.unit }}>
+      <div
+        className="flex items-center justify-between h-[6vh] text-[#56617A] font-medium border-0 border-b-[0.35vh] border-solid border-[#0026C8] whitespace-nowrap"
+        style={{ fontSize: "max(1.9vh, calc(var(--u) * .4))" }}
+      >
         <span>Утас</span>
-        <span className="text-center">Дуусах</span>
-        <span className="text-right">Үлдсэн</span>
+        <span>{layout.cols > 3 ? "Үлдсэн" : "Үлдсэн хугацаа"}</span>
       </div>
       {rows.map((r) => (
         <div
           key={`${r.phone_masked}-${r.ends_at}-${r.size}`}
-          className="grid grid-cols-[1fr_0.7fr_1fr] items-center h-[9vh] border-0 border-b border-solid border-[#DDE2EC] tabular-nums whitespace-nowrap"
+          className={`flex items-center justify-between border-0 border-b border-solid border-[#DDE2EC] tabular-nums whitespace-nowrap ${tone(r.left)}`}
+          style={{ height: `${layout.rowVh}vh` }}
         >
-          <span className="text-[5vh] font-semibold">{r.phone_masked}</span>
-          <span className="text-center text-[3.8vh] text-[#56617A]">{ubClock(r.ends_at)}</span>
-          <span className={`text-right text-[5.6vh] font-bold ${timeTone(r.left)}`}>
+          <span className="font-semibold" style={{ fontSize: "var(--u)" }}>
+            {r.phone_masked}
+          </span>
+          {layout.showStatus && r.left <= WARNING_MINUTES && (
+            <span className="ml-auto font-semibold" style={{ fontSize: "calc(var(--u) * .42)" }}>
+              {r.left < 0 ? "Цаг хэтэрсэн" : "Дуусах дөхсөн"}
+            </span>
+          )}
+          <span className="font-extrabold leading-none text-right"
+            style={{ fontSize: "calc(var(--u) * 1.3)", minWidth: layout.showStatus ? "calc(var(--u) * 5.3)" : undefined }}
+         >
             {r.left < 0 ? `+${-r.left}` : r.left}
-            <span className="text-[2.8vh] font-semibold"> мин</span>
+            <span className="font-semibold" style={{ fontSize: "calc(var(--u) * .55)" }}> мин</span>
           </span>
         </div>
       ))}
@@ -95,11 +129,16 @@ export default function RinkBoard() {
   const live = (rows ?? [])
     .map((r) => ({ ...r, left: minutesLeft(r.ends_at, serverNow) }))
     .sort((a, b) => a.left - b.left);
-  const pages = Math.max(1, Math.ceil(live.length / PAGE_SIZE));
+  const layout = layoutFor(live.length);
+  const pageSize = layout.cols * layout.rows;
+  const pages = Math.max(1, Math.ceil(live.length / pageSize));
   const page = Math.floor(now / PAGE_MS) % pages;
-  const shown = live.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-  const twoColumns = live.length > ROWS;
-  const firstColumn = twoColumns ? Math.ceil(shown.length / 2) : shown.length;
+  const shown = live.slice(page * pageSize, (page + 1) * pageSize);
+  // Columns are filled evenly, top to bottom, most urgent first.
+  const perColumn = Math.max(1, Math.ceil(shown.length / layout.cols));
+  const columns = Array.from({ length: layout.cols }, (_, i) =>
+    shown.slice(i * perColumn, (i + 1) * perColumn),
+  ).filter((c) => c.length > 0);
 
   if (denied) {
     return (
@@ -115,12 +154,12 @@ export default function RinkBoard() {
   }
 
   return (
-    <div className="h-screen bg-white text-[#0B1533] flex flex-col cursor-none select-none overflow-hidden">
-      <header className="flex items-center gap-[2.4vw] px-[3.4vw] h-[12vh] shrink-0">
-        <img src="/assets/images/brand/logo.png" alt="" className="h-[7vh] w-auto" />
+    <div className="h-screen bg-white text-[#00145C] flex flex-col cursor-none select-none overflow-hidden">
+      <header className="flex items-center gap-[2.4vw] px-[3.4vw] h-[11.5vh] shrink-0 bg-[#0026C8] text-white">
+        <img src="/assets/images/brand/logo-white.png" alt="" className="h-[7vh] w-auto" />
         <h1 className="m-0 text-[4.4vh] font-bold tracking-[-0.02em]">Мөсөн гулгуур</h1>
         <div className="flex-1" />
-        {offline && <span className="text-[2.6vh] font-semibold text-[#C81E1E]">Холболт тасарсан</span>}
+        {offline && <span className="text-[2.6vh] font-semibold text-[#FFD34D]">Холболт тасарсан</span>}
         <span className="text-[6vh] font-bold tabular-nums">{ubClock(new Date(serverNow).toISOString())}</span>
       </header>
 
@@ -129,13 +168,17 @@ export default function RinkBoard() {
       ) : live.length === 0 ? (
         <div className="flex-1" />
       ) : (
-        <main className={`flex-1 min-h-0 grid gap-x-[5vw] px-[3.4vw] content-start ${twoColumns ? "grid-cols-2" : "grid-cols-1"}`}>
-          <BoardColumn rows={shown.slice(0, firstColumn)} />
-          {shown.length > firstColumn && <BoardColumn rows={shown.slice(firstColumn)} />}
+        <main
+          className="flex-1 min-h-0 grid px-[3.4vw] pt-[1vh] content-start"
+          style={{ gridTemplateColumns: `repeat(${layout.cols}, minmax(0, 1fr))`, columnGap: `${layout.gap}vw` }}
+        >
+          {columns.map((rows, i) => (
+            <BoardColumn key={i} rows={rows} layout={layout} />
+          ))}
         </main>
       )}
 
-      <footer className="px-[3.4vw] h-[8vh] shrink-0 flex items-center gap-[2vw] text-[2.4vh] text-[#56617A]">
+      <footer className="px-[3.4vw] h-[5vh] shrink-0 flex items-center gap-[2vw] text-[2.4vh] text-[#56617A]">
         <div className="flex-1" />
         {pages > 1 && (
           <span className="tabular-nums">
@@ -146,7 +189,7 @@ export default function RinkBoard() {
           <button
             type="button"
             onClick={() => void document.documentElement.requestFullscreen?.()}
-            className="cursor-pointer rounded-lg bg-transparent border border-solid border-[#B8C0D0] px-4 py-2 text-[16px] font-[inherit] text-[#0B1533]"
+            className="cursor-pointer rounded-lg bg-transparent border border-solid border-[#B8C0D0] px-3 py-1 text-[14px] font-[inherit] text-[#0B1533]"
           >
             Бүтэн дэлгэц
           </button>

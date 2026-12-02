@@ -96,11 +96,11 @@ export function normalizeRinkPhone(raw: string | null | undefined): string | nul
   return /^[6-9]\d{7}$/.test(d) ? d : null;
 }
 
-/** 99112234 → "99**22 34": enough for a skater to spot their own number. */
+/** 99112234 → "99***234": enough for a skater to spot their own number. */
 export function maskPhone(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const d = raw.replace(/\D+/g, "").replace(/^976(?=\d{8}$)/, "");
-  if (d.length === 8) return `${d.slice(0, 2)}**${d.slice(4, 6)} ${d.slice(6)}`;
+  if (d.length === 8) return `${d.slice(0, 2)}***${d.slice(5)}`;
   if (d.length < 6) return "*".repeat(d.length);
   return `${d.slice(0, 2)}${"*".repeat(d.length - 6)}${d.slice(-4)}`;
 }

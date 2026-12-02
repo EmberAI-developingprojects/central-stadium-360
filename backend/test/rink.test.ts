@@ -97,9 +97,9 @@ async function ticketRow(code: string) {
 
 describe("pure helpers", () => {
   it("masks phones so only the owner recognises them", () => {
-    assert.equal(rinkLib.maskPhone("99112234"), "99**22 34");
-    assert.equal(rinkLib.maskPhone("+976 9911-2234"), "99**22 34");
-    assert.equal(rinkLib.maskPhone("97699112234"), "99**22 34");
+    assert.equal(rinkLib.maskPhone("99112234"), "99***234");
+    assert.equal(rinkLib.maskPhone("+976 9911-2234"), "99***234");
+    assert.equal(rinkLib.maskPhone("97699112234"), "99***234");
     assert.equal(rinkLib.maskPhone(null), null);
     assert.equal(rinkLib.maskPhone("123"), "***");
   });
@@ -427,7 +427,7 @@ describe("kiosk sale", () => {
     assert.ok(job, "no print job");
     assert.equal(job.kind, "rink");
     assert.equal(job.rink_duration_minutes, 120);
-    assert.equal(job.buyer_phone_masked, "88**22 33");
+    assert.equal(job.buyer_phone_masked, "88***233");
     assert.ok(!JSON.stringify(job).includes("88112233"), "full phone sent to the printer");
   });
 });
@@ -443,7 +443,7 @@ describe("scanning", () => {
     const t = first.json.data.ticket;
     assert.equal(t.status, "active");
     assert.equal(t.size, "38");
-    assert.equal(t.phone_masked, "99**22 34");
+    assert.equal(t.phone_masked, "99***234");
     const mins = (new Date(t.ends_at).getTime() - new Date(t.started_at).getTime()) / 60000;
     assert.equal(mins, 120);
     assert.equal(t.remaining_minutes, 120);
@@ -808,14 +808,14 @@ describe("LED board", () => {
 
     const res = await call(app, "GET", "/scanner/board", { token: scanner.token });
     const rows = (res.json.data.rows as { phone_masked: string; status: string; remaining_minutes: number }[]).filter((r) =>
-      r.phone_masked.startsWith("99**00"),
+      r.phone_masked.startsWith("99***00"),
     );
     assert.deepEqual(
       rows.map((r) => [r.phone_masked, r.status, r.remaining_minutes]),
       [
-        ["99**00 03", "late", -7],
-        ["99**00 02", "warning", 4],
-        ["99**00 01", "on_time", 90],
+        ["99***003", "late", -7],
+        ["99***002", "warning", 4],
+        ["99***001", "on_time", 90],
       ],
     );
     const raw = JSON.stringify(res.json);
