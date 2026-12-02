@@ -22,7 +22,11 @@ REM --- Live backend dart-defines (the served origin must match the
 REM     bridge's KIOSK_ORIGIN in backend\.env = http://127.0.0.1:%PORT%) ---
 set "KIOSK_API_BASE=https://cs360-backend-190017495951.asia-northeast1.run.app"
 set "KIOSK_ID=gate-1"
-set "KIOSK_KEY=5fff38aab83249981271e43ba2f35342b65e2a1d2daebef916842df350b34ba0"
+REM KIOSK_KEY is a secret: set it in the environment, never in this file.
+if not defined KIOSK_KEY (
+  echo ERROR: KIOSK_KEY is not set.
+  exit /b 1
+)
 
 REM ============================================================
 REM  Locate Node/npm (needed to run the bridge). Prepend to PATH

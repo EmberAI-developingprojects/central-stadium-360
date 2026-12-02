@@ -48,6 +48,9 @@ env-vars.yaml
 # distribute out-of-band (Google Drive / USB) instead of via git.
 kiosk_deploy/IPPOS*/
 
+# Built kiosk UI: has the kiosk key baked in. Rebuild with kiosk/build-web.sh
+kiosk_deploy/web/
+
 # Kiosk bridge runtime ledger (per-box, never ship)
 kiosk_deploy/backend/printed-codes.json
 
