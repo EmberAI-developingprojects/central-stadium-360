@@ -26,17 +26,37 @@ type NavItem = {
   icon: ComponentType;
 };
 
-const NAV: NavItem[] = [
-  { to: "/admin", end: true, label: "Хяналт", icon: IconGrid },
-  { to: "/admin/events", label: "Арга хэмжээ", icon: IconCalendar },
-  { to: "/admin/orders", label: "360 Борлуулалт", icon: IconReceipt },
-  { to: "/admin/kiosk", label: "Киоск борлуулалт", icon: IconKiosk },
-  { to: "/admin/rink", label: "Мөсөн гулгуур", icon: IconSkate },
-  { to: "/admin/scan", label: "Тасалбар шалгах", icon: IconScan },
-  { to: "/admin/scanned", label: "Уншуулсан тасалбар", icon: IconTicketCheck },
-  { to: "/admin/users", label: "Хэрэглэгч", icon: IconUsers },
-  { to: "/admin/content", label: "Контент", icon: IconLayout },
-  { to: "/admin/history", label: "Түүхэн хэсэг", icon: IconHistory },
+const NAV: { heading?: string; items: NavItem[] }[] = [
+  { items: [{ to: "/admin", end: true, label: "Хяналт", icon: IconGrid }] },
+  {
+    heading: "Арга хэмжээ",
+    items: [
+      { to: "/admin/events", label: "Арга хэмжээ", icon: IconCalendar },
+      { to: "/admin/rink", label: "Мөсөн гулгуур", icon: IconSkate },
+    ],
+  },
+  {
+    heading: "Борлуулалт",
+    items: [
+      { to: "/admin/orders", label: "360 борлуулалт", icon: IconReceipt },
+      { to: "/admin/kiosk", label: "Киоск борлуулалт", icon: IconKiosk },
+    ],
+  },
+  {
+    heading: "Тасалбар",
+    items: [
+      { to: "/admin/scan", label: "Тасалбар шалгах", icon: IconScan },
+      { to: "/admin/scanned", label: "Уншуулсан тасалбар", icon: IconTicketCheck },
+    ],
+  },
+  {
+    heading: "Сайт",
+    items: [
+      { to: "/admin/users", label: "Хэрэглэгч", icon: IconUsers },
+      { to: "/admin/content", label: "Контент", icon: IconLayout },
+      { to: "/admin/history", label: "Түүхэн хэсэг", icon: IconHistory },
+    ],
+  },
 ];
 
 const PAGE_TITLES: Record<string, string> = {
@@ -113,6 +133,12 @@ function AdminShell({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const loc = useLocation();
 
+  // On <body> so dialogs and date pickers rendered in portals get it too.
+  useEffect(() => {
+    document.body.classList.add("admin-ui");
+    return () => document.body.classList.remove("admin-ui");
+  }, []);
+
   useEffect(() => {
     setDrawerOpen(false);
   }, [loc.pathname]);
@@ -181,22 +207,29 @@ function AdminShell({
         </div>
 
         <nav className={ADMIN_NAV_CLS}>
-          {NAV.map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) =>
-                  isActive ? "is-active" : undefined
-                }
-              >
-                <Icon />
-                <span>{item.label}</span>
-              </NavLink>
-            );
-          })}
+          {NAV.map((group, i) => (
+            <div key={group.heading ?? i} className="flex flex-col gap-0.5">
+              {group.heading && (
+                <div className="px-2.5 pt-4 pb-1 text-[11px] font-medium text-zinc-400">
+                  {group.heading}
+                </div>
+              )}
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.end}
+                    className={({ isActive }) => (isActive ? "is-active" : undefined)}
+                  >
+                    <Icon />
+                    <span>{item.label}</span>
+                  </NavLink>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
         <div className={ADMIN_SIDEBAR_FOOTER_CLS}>

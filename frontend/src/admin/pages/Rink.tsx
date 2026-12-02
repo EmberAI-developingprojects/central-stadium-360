@@ -21,6 +21,7 @@ import {
   ADMIN_STAT_CARD_CLS,
   ADMIN_TABLE_CLS,
   ADMIN_TABLE_WRAP_CLS,
+  ADMIN_TABS_CLS,
 } from "../_adminStyles";
 
 const LIVE_REFRESH_MS = 10_000;
@@ -126,7 +127,7 @@ function RinkSettings({ rink, onSaved }: { rink: AdminRink | null; onSaved: (r: 
           <input inputMode="numeric" value={form.price} onChange={(e) => set("price", e.target.value)} placeholder="15000" />
         </div>
       </div>
-      <div className={ADMIN_FORM_ROW_CLS}>
+      <div className={`${ADMIN_FORM_ROW_CLS} mt-5`}>
         <div className={ADMIN_FIELD_CLS}>
           <label>Гулгах хугацаа (минут)</label>
           <input inputMode="numeric" value={form.duration} onChange={(e) => set("duration", e.target.value)} />
@@ -136,12 +137,12 @@ function RinkSettings({ rink, onSaved }: { rink: AdminRink | null; onSaved: (r: 
           <input inputMode="numeric" value={form.overtime} onChange={(e) => set("overtime", e.target.value)} />
         </div>
       </div>
-      <label className="flex items-center gap-2 text-[13px] my-2">
+      <label className="flex items-center gap-2 text-[13px] mt-5">
         <input type="checkbox" checked={form.on_sale} onChange={(e) => set("on_sale", e.target.checked)} />
         Kiosk дээр зарагдаж байна
       </label>
 
-      <h4 className="text-[13px] font-semibold mt-4 mb-2">Гутлын размер ба тоо</h4>
+      <h4 className="text-[13px] font-semibold mt-6 mb-2">Гутлын размер ба тоо</h4>
       <div className={ADMIN_TABLE_WRAP_CLS}>
         <table className={ADMIN_TABLE_CLS}>
           <thead>
@@ -224,8 +225,8 @@ function SessionTable({
               <tr>
                 <th>Утас</th>
                 <th>Гутал</th>
-                <th>Эхэлсэн</th>
-                <th>Дуусах</th>
+                <th className="max-[640px]:hidden">Эхэлсэн</th>
+                <th className={kind === "active" ? undefined : "max-[640px]:hidden"}>{kind === "active" ? "Дуусах" : "Дууссан"}</th>
                 <th>{kind === "active" ? "Үлдсэн" : "Нэмэлт төлбөр"}</th>
                 {kind !== "active" && <th>{kind === "overdue" ? "" : "Төлсөн"}</th>}
               </tr>
@@ -234,11 +235,11 @@ function SessionTable({
               {rows.map((s) => {
                 const left = s.ends_at ? minutesLeft(s.ends_at, now) : 0;
                 return (
-                  <tr key={s.code} className={kind === "active" && left < 0 ? "bg-red-50" : undefined}>
+                  <tr key={s.code} className={kind === "active" ? (left < 0 ? "bg-red-50" : left <= 5 ? "bg-amber-50" : undefined) : undefined}>
                     <td className="font-medium">{s.phone ?? "—"}</td>
                     <td>{s.size}</td>
-                    <td>{ubClock(s.started_at)}</td>
-                    <td>{ubClock(kind === "active" ? s.ends_at : s.ended_at)}</td>
+                    <td className="max-[640px]:hidden">{ubClock(s.started_at)}</td>
+                    <td className={kind === "active" ? undefined : "max-[640px]:hidden"}>{ubClock(kind === "active" ? s.ends_at : s.ended_at)}</td>
                     <td className={kind === "active" && left < 0 ? "text-red-600 font-semibold" : undefined}>
                       {kind === "active"
                         ? minutesLabel(left)
@@ -275,7 +276,10 @@ function SessionTable({
   );
 }
 
+type TabId = "now" | "done" | "settings";
+
 export default function Rink() {
+  const [tab, setTab] = useState<TabId>("now");
   const confirm = useConfirm();
   const toast = useToast();
   const [rinks, setRinks] = useState<AdminRink[] | null>(null);
@@ -357,18 +361,41 @@ export default function Rink() {
         </div>
       )}
 
-      {live && (
-        <>
-          <SessionTable title="Мөсөн дээр" rows={live.active} now={now} kind="active" />
-          <SessionTable title="Нэмэлт төлбөр хүлээгдэж буй" rows={live.overdue} now={now} kind="overdue" onCash={onCash} />
-          <SessionTable title="Өнөөдөр дууссан" rows={live.done_today} now={now} kind="done" />
-        </>
+      {rink && (
+        <div className={ADMIN_TABS_CLS}>
+          {(
+            [
+              ["now", `Одоо гулгаж буй${live ? ` (${live.active.length + live.overdue.length})` : ""}`],
+              ["done", `Өнөөдөр дууссан${live ? ` (${live.done_today.length})` : ""}`],
+              ["settings", "Үнэ ба гутал"],
+            ] as [TabId, string][]
+          ).map(([id, label]) => (
+            <button key={id} type="button" className={tab === id ? "is-active" : undefined} onClick={() => setTab(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
       )}
 
-      <RinkSettings
-        rink={rink}
-        onSaved={(r) => setRinks((list) => [r, ...(list ?? []).filter((x) => x.id !== r.id)])}
-      />
+      {rink && live && tab === "now" && (
+        <div className="flex flex-col gap-4">
+          {live.overdue.length > 0 && (
+            <SessionTable title="Нэмэлт төлбөр хүлээгдэж буй" rows={live.overdue} now={now} kind="overdue" onCash={onCash} />
+          )}
+          <SessionTable title="Мөсөн дээр" rows={live.active} now={now} kind="active" />
+        </div>
+      )}
+      {rink && live && tab === "done" && (
+        <SessionTable title="Өнөөдөр дууссан" rows={live.done_today} now={now} kind="done" />
+      )}
+
+      {/* Kept mounted so unsaved edits survive switching tabs. */}
+      <div className={rink && tab !== "settings" ? "hidden" : undefined}>
+        <RinkSettings
+          rink={rink}
+          onSaved={(r) => setRinks((list) => [r, ...(list ?? []).filter((x) => x.id !== r.id)])}
+        />
+      </div>
     </>
   );
 }

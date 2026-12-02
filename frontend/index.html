@@ -48,6 +48,21 @@
         box-sizing: border-box;
       }
 
+      /* Tailwind preflight is off, so `border` utilities set a width but no
+         style and buttons keep the browser's bevel. Admin only, and :where()
+         has no specificity, so any utility class still wins. */
+      :where(body.admin-ui *) {
+        border-width: 0;
+        border-style: solid;
+        border-color: #ececef;
+      }
+      :where(body.admin-ui button) {
+        background: transparent;
+        color: inherit;
+        font-family: inherit;
+        cursor: pointer;
+      }
+
       html,
       body {
         overflow-x: clip;
