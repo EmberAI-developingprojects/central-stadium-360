@@ -50,12 +50,7 @@ const EMPTY_FORM: Form = {
   duration: "120",
   overtime: "3000",
   on_sale: true,
-  sizes: [
-    { size: "36", count: "" },
-    { size: "38", count: "" },
-    { size: "40", count: "" },
-    { size: "42", count: "" },
-  ],
+  sizes: [],
 };
 
 function toForm(r: AdminRink): Form {
@@ -143,6 +138,9 @@ function RinkSettings({ rink, onSaved }: { rink: AdminRink | null; onSaved: (r: 
       </label>
 
       <h4 className="text-[13px] font-semibold mt-6 mb-2">Гутлын размер ба тоо</h4>
+      {form.sizes.length === 0 ? (
+        <p className="m-0 text-[13px] text-zinc-500">Размер нэмээгүй байна.</p>
+      ) : (
       <div className={ADMIN_TABLE_WRAP_CLS}>
         <table className={ADMIN_TABLE_CLS}>
           <thead>
@@ -184,6 +182,7 @@ function RinkSettings({ rink, onSaved }: { rink: AdminRink | null; onSaved: (r: 
           </tbody>
         </table>
       </div>
+      )}
       <button type="button" className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS} mt-2`} onClick={() => set("sizes", [...form.sizes, { size: "", count: "" }])}>
         + Размер нэмэх
       </button>
