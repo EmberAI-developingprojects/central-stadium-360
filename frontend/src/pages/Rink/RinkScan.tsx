@@ -55,10 +55,18 @@ function errorText(status: number): string {
   return "Алдаа гарлаа. Дахин оролдоно уу.";
 }
 
+const PAY_ERRORS: Record<string, string> = {
+  qpay_not_configured: "QPay тохируулагдаагүй байна.",
+  qpay_invoice_failed: "QPay QR үүсгэж чадсангүй. Дахин оролдох эсвэл бэлнээр авна уу.",
+  qpay_cancel_failed: "QPay-г цуцалж чадсангүй. Дахин оролдоно уу.",
+  qpay_partly_paid: "QPay-ээр дутуу төлсөн байна. Бэлэн мөнгө авахаас өмнө админд хэлнэ үү.",
+};
+
 type Payment =
   | { kind: "none" }
   | { kind: "qpay"; invoice: RinkOvertimeInvoice }
-  | { kind: "confirm_cash" };
+  // `invoice` is set when a QPay QR is open underneath.
+  | { kind: "confirm_cash"; invoice?: RinkOvertimeInvoice };
 
 export default function RinkScan() {
   const [result, setResult] = useState<RinkScanResult | null>(null);
@@ -66,6 +74,7 @@ export default function RinkScan() {
   const [busy, setBusy] = useState(false);
   const [manual, setManual] = useState("");
   const [payment, setPayment] = useState<Payment>({ kind: "none" });
+  const [noCash, setNoCash] = useState(false);
   const busyRef = useRef(false);
 
   const submit = useCallback(async (code: string) => {
@@ -73,6 +82,7 @@ export default function RinkScan() {
     busyRef.current = true;
     setBusy(true);
     setError("");
+    setNoCash(false);
     setPayment({ kind: "none" });
     const res = await api.scanner.scan(code);
     busyRef.current = false;
@@ -100,9 +110,11 @@ export default function RinkScan() {
   const ticket = result?.ticket ?? null;
   const owes = result?.verdict === "overdue" && ticket?.status === "overdue";
 
-  // While a QPay QR is on screen, poll until the payment lands.
+  const hasInvoice = payment.kind === "qpay" || (payment.kind === "confirm_cash" && !!payment.invoice);
+
+  // While a QPay QR is open, poll until the payment lands.
   useEffect(() => {
-    if (payment.kind !== "qpay" || !ticket) return;
+    if (!hasInvoice || !ticket) return;
     let alive = true;
     const timer = setInterval(async () => {
       const res = await api.scanner.overtimeStatus(ticket.code);
@@ -117,25 +129,43 @@ export default function RinkScan() {
       alive = false;
       clearInterval(timer);
     };
-  }, [payment.kind, ticket]);
+  }, [hasInvoice, ticket]);
 
   const payQPay = async () => {
     if (!ticket) return;
     setBusy(true);
+    setError("");
     const res = await api.scanner.overtimeQPay(ticket.code);
     setBusy(false);
-    if (!res.ok) return setError(res.error === "qpay_not_configured" ? "QPay тохируулагдаагүй байна." : errorText(res.status));
+    if (!res.ok) return setError(PAY_ERRORS[res.error] ?? errorText(res.status));
     setPayment({ kind: "qpay", invoice: res.data });
   };
 
   const payCash = async () => {
     if (!ticket) return;
     setBusy(true);
+    setError("");
     const res = await api.scanner.overtimeCash(ticket.code);
     setBusy(false);
-    if (!res.ok) return setError(errorText(res.status));
+    if (!res.ok) return setError(PAY_ERRORS[res.error] ?? errorText(res.status));
     setResult({ verdict: "already_done", code: ticket.code, ticket: res.data });
     setPayment({ kind: "none" });
+    if (res.data.overtime_paid_via === "qpay") setNoCash(true);
+  };
+
+  const cancelQPay = async () => {
+    if (!ticket) return;
+    setBusy(true);
+    setError("");
+    const res = await api.scanner.overtimeQPayCancel(ticket.code);
+    setBusy(false);
+    if (!res.ok) return setError(PAY_ERRORS[res.error] ?? errorText(res.status));
+    setPayment({ kind: "none" });
+    // The customer paid just before: nothing left to collect.
+    if (res.data.status === "done") {
+      setResult({ verdict: "already_done", code: ticket.code, ticket: res.data });
+      setNoCash(true);
+    }
   };
 
   const onManual = (e: FormEvent) => {
@@ -241,11 +271,16 @@ export default function RinkScan() {
               <div className="px-5 pb-5 flex flex-col gap-2">
                 <p className="m-0 text-center text-[15px]">
                   <strong>{mnt(ticket?.overtime_amount)}</strong> бэлнээр хүлээн авсан уу?
+                  {payment.invoice && <span className="block mt-1 text-[13.5px] text-zinc-600">QPay QR автоматаар цуцлагдана.</span>}
                 </p>
                 <button type="button" onClick={() => void payCash()} disabled={busy} className="rounded-xl bg-emerald-600 text-white border-0 cursor-pointer font-semibold py-4 text-[16px]">
-                  Тийм, хүлээн авсан
+                  {busy ? "Бүртгэж байна…" : "Тийм, хүлээн авсан"}
                 </button>
-                <button type="button" onClick={() => setPayment({ kind: "none" })} className="rounded-xl bg-white border border-solid border-zinc-300 font-medium py-3 cursor-pointer">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setPayment(payment.invoice ? { kind: "qpay", invoice: payment.invoice } : { kind: "none" })}
+                  className="rounded-xl bg-white border border-solid border-zinc-300 font-medium py-3 cursor-pointer">
                   Болих
                 </button>
               </div>
@@ -258,10 +293,29 @@ export default function RinkScan() {
                   <QRCodeSVG value={payment.invoice.qr_text} size={240} level="M" />
                 </div>
                 <p className="m-0 text-[14px] text-zinc-500 text-center">Банкны аппаар уншуулж төлнө үү. Төлөгдмөгц автоматаар шинэчлэгдэнэ.</p>
-                <button type="button" onClick={() => setPayment({ kind: "confirm_cash" })} className="bg-transparent border-0 cursor-pointer text-[14px] underline text-zinc-600">
-                  Оронд нь бэлнээр төлсөн
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setPayment({ kind: "confirm_cash", invoice: payment.invoice })}
+                  className="w-full rounded-xl bg-zinc-950 text-white border-0 font-semibold py-4 text-[16px] cursor-pointer disabled:opacity-60"
+                >
+                  Бэлнээр төлөх
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void cancelQPay()}
+                  className="w-full rounded-xl bg-white text-red-700 border border-solid border-red-300 font-semibold py-3.5 text-[15px] cursor-pointer disabled:opacity-60"
+                >
+                  {busy ? "Цуцалж байна…" : "QPay цуцлах"}
                 </button>
               </div>
+            )}
+
+            {noCash && (
+              <p role="alert" className="mx-5 mb-4 mt-0 rounded-xl bg-amber-100 px-4 py-3 text-[15px] font-semibold text-amber-950">
+                QPay-ээр аль хэдийн төлсөн байна. Бэлэн мөнгө бүү аваарай.
+              </p>
             )}
 
             {!owes && (

@@ -20,11 +20,14 @@ export type FakeQPay = {
   invoices: Map<string, { amount: number; body: Record<string, unknown>; paid: number }>;
   /** Mark an invoice paid with this amount (defaults to the invoice amount). */
   pay(invoiceId: string, amount?: number): void;
+  /** Make invoice cancellation fail, as when QPay is down. */
+  failCancel: boolean;
   close(): Promise<void>;
 };
 
 function startFakeQPay(): Promise<FakeQPay> {
   const invoices: FakeQPay["invoices"] = new Map();
+  const state = { failCancel: false };
   const server: Server = createServer(async (req, res) => {
     let raw = "";
     for await (const chunk of req) raw += chunk;
@@ -47,6 +50,15 @@ function startFakeQPay(): Promise<FakeQPay> {
       invoices.set(id, { amount: Number(body.amount), body, paid: 0 });
       return send(200, { invoice_id: id, qr_text: `QR:${id}`, qr_image: "", urls: [] });
     }
+    if (req.method === "DELETE" && req.url?.startsWith("/v2/invoice/")) {
+      const id = decodeURIComponent(req.url.slice("/v2/invoice/".length));
+      const inv = invoices.get(id);
+      if (state.failCancel) return send(500, { error: "down" });
+      if (!inv) return send(404, { error: "INVOICE_NOTFOUND" });
+      if (inv.paid > 0) return send(400, { error: "INVOICE_PAID" });
+      invoices.delete(id);
+      return send(200, {});
+    }
     if (req.url === "/v2/payment/check") {
       const inv = invoices.get(String(body.object_id));
       if (!inv || inv.paid <= 0) return send(200, { count: 0, paid_amount: 0, rows: [] });
@@ -64,6 +76,12 @@ function startFakeQPay(): Promise<FakeQPay> {
       resolve({
         url: `http://127.0.0.1:${addr.port}`,
         invoices,
+        get failCancel() {
+          return state.failCancel;
+        },
+        set failCancel(v: boolean) {
+          state.failCancel = v;
+        },
         pay(id, amount) {
           const inv = invoices.get(id);
           if (!inv) throw new Error(`no invoice ${id}`);

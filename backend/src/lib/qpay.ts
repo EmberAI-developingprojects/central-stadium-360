@@ -329,6 +329,11 @@ export async function createInvoice(
   return toApiInvoice(data);
 }
 
+/** Cancels an unpaid invoice, so its QR can no longer be paid. */
+export async function cancelInvoice(invoiceId: string): Promise<void> {
+  await qpayDelete(`/v2/invoice/${encodeURIComponent(invoiceId)}`);
+}
+
 export async function getInvoice(
   invoiceId: string,
 ): Promise<CreateInvoiceResult> {

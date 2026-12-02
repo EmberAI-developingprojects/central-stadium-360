@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import type {
   AdminRink,
@@ -13,6 +14,7 @@ import type {
 } from "@cs360/shared";
 import { getDb, type Db } from "./db";
 import {
+  cancelInvoice,
   checkInvoicePayment,
   createInvoice,
   isPaid,
@@ -278,6 +280,67 @@ export function buildOvertimeCallbackUrl(ticketId: string, secret: string): stri
   return `${backendUrl().replace(/\/$/, "")}/api/scanner/qpay-callback?${params.toString()}`;
 }
 
+/**
+ * Takes back the QPay invoice of an overdue session so it can be paid another
+ * way. Money that already arrived wins: the session is then closed as QPay.
+ */
+export async function cancelOvertimeInvoice(
+  rawCode: string,
+  staffId: string | null,
+): Promise<VenueResult<RinkTicketView>> {
+  const d = db();
+  if (!d) return NO_DB;
+  const code = normalizeCode(rawCode);
+  const t = await loadTicket(d, code);
+  if (!t || t.kind !== "rink") return { ok: false, error: "not_found", status: 404 };
+  if (t.status !== "overdue" || !t.overtime_invoice_id) return { ok: true, data: toView(t) };
+  if (!isQPayConfigured()) return { ok: false, error: "qpay_not_configured", status: 503 };
+  const invoiceId = t.overtime_invoice_id;
+
+  const paid = async () => {
+    const check = await checkInvoicePayment(invoiceId);
+    if (isPaid(check) && check.paid_amount >= (t.overtime_amount ?? 0)) return "full";
+    return isPaid(check) ? "part" : "no";
+  };
+  try {
+    let state = await paid();
+    if (state === "no") {
+      try {
+        await cancelInvoice(invoiceId);
+      } catch (err) {
+        // QPay refuses when the customer paid in the meantime.
+        state = await paid();
+        if (state === "no") throw err;
+      }
+    }
+    if (state === "full") return settleOvertime(code, "qpay", staffId);
+    if (state === "part") return { ok: false, error: "qpay_partly_paid", status: 409 };
+  } catch (err) {
+    console.error("rink_overtime_cancel_failed", t.id, String(err).slice(0, 300));
+    return { ok: false, error: "qpay_cancel_failed", status: 502 };
+  }
+  await d.query(
+    `UPDATE public.venue_tickets SET overtime_invoice_id = NULL, overtime_qr_text = NULL
+      WHERE id = $1 AND overtime_invoice_id = $2 AND status = 'overdue'`,
+    [t.id, invoiceId],
+  );
+  return { ok: true, data: toView((await loadTicket(d, code))!) };
+}
+
+/** Cash taken by staff. An open QPay invoice is cancelled first. */
+export async function payOvertimeCash(
+  rawCode: string,
+  staffId: string | null,
+): Promise<VenueResult<RinkTicketView>> {
+  const cancelled = await cancelOvertimeInvoice(rawCode, staffId);
+  // Paid by QPay after all: the returned ticket says so, and no cash is due.
+  if (cancelled.ok && cancelled.data.status === "done") return cancelled;
+  // QPay being down must not keep a guest who is handing over cash.
+  if (!cancelled.ok && cancelled.error !== "qpay_cancel_failed" && cancelled.error !== "qpay_not_configured")
+    return cancelled;
+  return settleOvertime(rawCode, "cash", staffId);
+}
+
 /** QPay invoice for an overdue session; the same invoice is handed back on repeat calls. */
 export async function createOvertimeInvoice(
   rawCode: string,
@@ -297,13 +360,15 @@ export async function createOvertimeInvoice(
   if (!secret) return { ok: false, error: "qpay_callback_secret_missing", status: 503 };
 
   try {
-    const label = `${t.title} — нэмэлт ${t.overtime_minutes} минут`;
+    // Fixed wording: this is what the customer reads in their bank app.
+    const label = `Мөсөн гулгуур, хэтэрсэн ${t.overtime_minutes} минут`;
     const invoice = await createInvoice({
-      senderInvoiceNo: `${t.id.replace(/-/g, "").slice(0, 20)}OT`,
+      // A cancelled invoice keeps its number at QPay, so each one gets its own.
+      senderInvoiceNo: `${t.id.replace(/-/g, "").slice(0, 20)}OT${randomUUID().slice(0, 6)}`,
       receiverCode: "RINK",
       branchCode: "RINK",
       amountMnt: amount,
-      description: `${label} — Төв цэнгэлдэх хүрээлэн`.slice(0, 250),
+      description: `${label}, Төв цэнгэлдэх хүрээлэн`.slice(0, 250),
       lines: [
         {
           description: label,
@@ -314,14 +379,20 @@ export async function createOvertimeInvoice(
       callbackUrl: buildOvertimeCallbackUrl(t.id, secret),
     });
     // Only the first invoice sticks; a concurrent request reuses it.
-    const { rows } = await d.query<{ overtime_qr_text: string }>(
+    const { rows } = await d.query<{ overtime_invoice_id: string; overtime_qr_text: string }>(
       `UPDATE public.venue_tickets
           SET overtime_invoice_id = coalesce(overtime_invoice_id, $2),
               overtime_qr_text = coalesce(overtime_qr_text, $3)
-        WHERE id = $1 RETURNING overtime_qr_text`,
+        WHERE id = $1 AND status = 'overdue' RETURNING overtime_invoice_id, overtime_qr_text`,
       [t.id, invoice.invoice_id, invoice.qr_text],
     );
-    const qr = rows[0]?.overtime_qr_text ?? invoice.qr_text;
+    if (rows[0]?.overtime_invoice_id !== invoice.invoice_id) {
+      await cancelInvoice(invoice.invoice_id).catch((err) =>
+        console.error("rink_overtime_spare_invoice", t.id, String(err).slice(0, 200)),
+      );
+    }
+    if (!rows[0]) return { ok: false, error: "not_overdue", status: 409 };
+    const qr = rows[0].overtime_qr_text;
     return {
       ok: true,
       data: { code, amount, qr_text: qr, urls: qr === invoice.qr_text ? invoice.urls : [] },

@@ -1,13 +1,14 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import {
+  cancelOvertimeInvoice,
   checkOvertimePayment,
   checkOvertimePaymentByTicketId,
   createOvertimeInvoice,
   getRinkTicket,
+  payOvertimeCash,
   rinkBoard,
   scanRinkTicket,
-  settleOvertime,
 } from "../lib/rink";
 import { getCallbackSecret, verifyTicketSignature } from "../lib/qpay-signature";
 import { requireStaff, requireUser, type AuthEnv } from "../middleware/require-user";
@@ -55,12 +56,16 @@ scanner.post("/tickets/:code/overtime/qpay", async (c) =>
   reply(c, await createOvertimeInvoice(c.req.param("code"))),
 );
 
+scanner.post("/tickets/:code/overtime/qpay/cancel", async (c) =>
+  reply(c, await cancelOvertimeInvoice(c.req.param("code"), c.get("user").id)),
+);
+
 scanner.get("/tickets/:code/overtime/status", async (c) =>
   reply(c, await checkOvertimePayment(c.req.param("code"), c.get("user").id)),
 );
 
 scanner.post("/tickets/:code/overtime/cash", async (c) =>
-  reply(c, await settleOvertime(c.req.param("code"), "cash", c.get("user").id)),
+  reply(c, await payOvertimeCash(c.req.param("code"), c.get("user").id)),
 );
 
 scanner.get("/board", async (c) => {

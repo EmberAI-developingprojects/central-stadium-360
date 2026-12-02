@@ -203,6 +203,11 @@ export const api = {
         "GET",
         `/api/scanner/tickets/${encodeURIComponent(code)}/overtime/status`,
       ),
+    overtimeQPayCancel: (code: string) =>
+      request<RinkTicketView>(
+        "POST",
+        `/api/scanner/tickets/${encodeURIComponent(code)}/overtime/qpay/cancel`,
+      ),
     overtimeCash: (code: string) =>
       request<RinkTicketView>(
         "POST",

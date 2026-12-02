@@ -329,8 +329,14 @@ export default function Rink() {
     });
     if (!ok) return;
     const res = await api.scanner.overtimeCash(s.code);
-    if (!res.ok) return toast.error("Бүртгэж чадсангүй.");
-    toast.success("Бүртгэлээ.");
+    if (!res.ok)
+      return toast.error(
+        res.error === "qpay_partly_paid"
+          ? "QPay-ээр дутуу төлсөн байна. Бэлнээр бүртгэхээс өмнө шалгана уу."
+          : "Бүртгэж чадсангүй.",
+      );
+    if (res.data.overtime_paid_via === "qpay") toast.error("QPay-ээр аль хэдийн төлсөн байна. Бэлэн мөнгө бүү аваарай.");
+    else toast.success("Бүртгэлээ.");
     void loadLive();
     void loadRinks();
   };

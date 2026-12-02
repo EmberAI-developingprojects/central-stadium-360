@@ -582,6 +582,100 @@ describe("scanning", () => {
     assert.equal(await zoneSold(zone), 0);
   });
 
+  describe("taking back a QPay invoice", () => {
+    const late = async () => {
+      const rink = await createRink();
+      const [code] = await buy(rink, "38");
+      await scan(code);
+      await shiftSession(code, 122.5, -2.5);
+      await scan(code);
+      const inv = await call(app, "POST", `/scanner/tickets/${code}/overtime/qpay`, { token: scanner.token });
+      assert.equal(inv.status, 200, JSON.stringify(inv.json));
+      return { code, zone: rink.sizes[0].zone_id, invoiceId: inv.json.data.qr_text.slice(3) as string };
+    };
+    const post = (code: string, what: string) =>
+      call(app, "POST", `/scanner/tickets/${code}/overtime/${what}`, { token: scanner.token });
+
+    it("names the charge plainly, never after the event", async () => {
+      const { invoiceId } = await late();
+      const body = env.qpay.invoices.get(invoiceId)!.body;
+      assert.equal(body.invoice_description, "Мөсөн гулгуур, хэтэрсэн 3 минут, Төв цэнгэлдэх хүрээлэн");
+    });
+
+    it("cancels at QPay, keeps the debt, and the next QR is a new invoice", async () => {
+      const { code, zone, invoiceId } = await late();
+      const first = env.qpay.invoices.get(invoiceId)!.body.sender_invoice_no;
+      const res = await post(code, "qpay/cancel");
+      assert.equal(res.status, 200, JSON.stringify(res.json));
+      assert.equal(res.json.data.status, "overdue");
+      assert.equal(res.json.data.overtime_amount, 9000);
+      assert.ok(!env.qpay.invoices.has(invoiceId), "invoice still payable at QPay");
+      assert.equal((await ticketRow(code)).overtime_invoice_id, null);
+      assert.equal(await zoneSold(zone), 1, "pair released without payment");
+      assert.equal((await post(code, "qpay/cancel")).status, 200, "cancelling twice is fine");
+
+      const again = await post(code, "qpay");
+      const id2 = again.json.data.qr_text.slice(3);
+      assert.notEqual(id2, invoiceId);
+      assert.notEqual(env.qpay.invoices.get(id2)!.body.sender_invoice_no, first);
+      env.qpay.pay(id2);
+      const paid = await call(app, "GET", `/scanner/tickets/${code}/overtime/status`, { token: scanner.token });
+      assert.equal(paid.json.data.overtime_paid_via, "qpay");
+    });
+
+    it("paying cash takes the QR back first", async () => {
+      const { code, zone, invoiceId } = await late();
+      const res = await post(code, "cash");
+      assert.equal(res.json.data.status, "done");
+      assert.equal(res.json.data.overtime_paid_via, "cash");
+      assert.ok(!env.qpay.invoices.has(invoiceId));
+      assert.equal(await zoneSold(zone), 0);
+    });
+
+    it("money already sent by QPay wins over cancel and over cash", async () => {
+      for (const what of ["qpay/cancel", "cash"]) {
+        const { code, zone, invoiceId } = await late();
+        env.qpay.pay(invoiceId);
+        const res = await post(code, what);
+        assert.equal(res.status, 200, what);
+        assert.equal(res.json.data.status, "done", what);
+        assert.equal(res.json.data.overtime_paid_via, "qpay", what);
+        assert.equal(await zoneSold(zone), 0, what);
+      }
+    });
+
+    it("a part payment blocks both until it is sorted out", async () => {
+      const { code, invoiceId } = await late();
+      env.qpay.pay(invoiceId, 4000);
+      for (const what of ["qpay/cancel", "cash"]) {
+        const res = await post(code, what);
+        assert.equal(res.status, 409, what);
+        assert.equal(res.json.error, "qpay_partly_paid", what);
+      }
+      assert.equal((await ticketRow(code)).status, "overdue");
+    });
+
+    it("when QPay is down cancel reports it, but cash still goes through", async () => {
+      const { code, invoiceId } = await late();
+      env.qpay.failCancel = true;
+      try {
+        const res = await post(code, "qpay/cancel");
+        assert.equal(res.status, 502);
+        assert.equal((await ticketRow(code)).overtime_invoice_id, invoiceId);
+        const cash = await post(code, "cash");
+        assert.equal(cash.json.data.overtime_paid_via, "cash");
+      } finally {
+        env.qpay.failCancel = false;
+      }
+    });
+
+    it("needs rink staff", async () => {
+      const { code } = await late();
+      const anon = await call(app, "POST", `/scanner/tickets/${code}/overtime/qpay/cancel`);
+      assert.equal(anon.status, 401);
+    });
+  });
+
   it("settles overtime from a signed QPay callback and rejects a forged one", async () => {
     const rink = await createRink();
     const [code] = await buy(rink, "38");
