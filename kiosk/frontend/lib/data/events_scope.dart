@@ -11,9 +11,10 @@ import 'mock_events.dart';
 enum CatalogSource { loading, live, fallback }
 
 /// Loads the event catalog once on startup (and on [refresh]) from the cloud
-/// backend, and exposes it to the widget tree. Falls back to the bundled
-/// [kMockEvents] if the backend is unconfigured or unreachable, so the kiosk
-/// always has something to show. Mirrors the lightweight [AppLang] pattern.
+/// backend, and exposes it to the widget tree. With a backend configured only
+/// real events are ever shown: an empty catalog stays empty and an unreachable
+/// backend keeps the last good list. [kMockEvents] is for running the UI without
+/// a backend. Mirrors the lightweight [AppLang] pattern.
 class EventsScope extends StatefulWidget {
   final Widget child;
   const EventsScope({super.key, required this.child});
@@ -34,7 +35,7 @@ class _EventsScopeState extends State<EventsScope> {
   /// new events) show up on the kiosk without restarting the app.
   static const Duration _refreshInterval = Duration(seconds: 60);
 
-  List<Event> _events = kMockEvents;
+  List<Event> _events = KioskConfig.isLive ? const [] : kMockEvents;
   CatalogSource _source = CatalogSource.loading;
   Timer? _refreshTimer;
 
@@ -69,9 +70,8 @@ class _EventsScopeState extends State<EventsScope> {
         _source = CatalogSource.live;
       });
     } catch (e) {
-      // Never surface an error on a kiosk — fall back to the last good list
-      // (bundled mock on first load) so the screen stays usable.
-      debugPrint('EventsScope: falling back to bundled catalog ($e)');
+      // Never surface an error on a kiosk — keep the last good list.
+      debugPrint('EventsScope: keeping the last catalog ($e)');
       if (mounted) setState(() => _source = CatalogSource.fallback);
     }
   }

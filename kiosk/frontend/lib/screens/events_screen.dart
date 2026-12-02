@@ -24,6 +24,36 @@ class EventsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = S.of(context);
     final events = context.events;
+    if (events.isEmpty) {
+      return KioskScaffold(
+        showBack: true,
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 96),
+            child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 48, vertical: 56),
+            decoration: BoxDecoration(
+              color: AppColors.bg1,
+              borderRadius: BorderRadius.circular(28),
+              border: Border.all(color: AppColors.stroke),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.event_rounded, size: 88, color: AppColors.textMuted),
+                const SizedBox(height: 28),
+                Text(s.comingSoonTitle,
+                    textAlign: TextAlign.center, style: KioskText.display.copyWith(fontSize: 48)),
+                const SizedBox(height: 16),
+                Text(s.comingSoonBody,
+                    textAlign: TextAlign.center, style: KioskText.body.copyWith(fontSize: 22)),
+              ],
+            ),
+          ),
+          ),
+        ),
+      );
+    }
     return KioskScaffold(
       showBack: true,
       child: Column(

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../data/events_scope.dart';
 import '../l10n/app_lang.dart';
 import '../l10n/strings.dart';
 import '../models/event.dart';
@@ -41,6 +42,18 @@ class _UpcomingBannerState extends State<UpcomingBanner> {
     _arm();
   }
 
+  @override
+  void didUpdateWidget(UpcomingBanner old) {
+    super.didUpdateWidget(old);
+    if (old.events.length == widget.events.length) return;
+    // The catalog grew or shrank: stay on a page that exists.
+    if (_index >= widget.events.length) {
+      _index = 0;
+      if (_controller.hasClients) _controller.jumpToPage(0);
+    }
+    _arm();
+  }
+
   void _arm() {
     _timer?.cancel();
     if (widget.events.length < 2) return;
@@ -48,7 +61,7 @@ class _UpcomingBannerState extends State<UpcomingBanner> {
   }
 
   void _advance() {
-    if (!mounted) return;
+    if (!mounted || !_controller.hasClients) return;
     final next = (_index + 1) % widget.events.length;
     _controller.animateToPage(
       next,
@@ -66,6 +79,9 @@ class _UpcomingBannerState extends State<UpcomingBanner> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.events.isEmpty) {
+      return SizedBox(height: widget.height, child: const ComingSoonBanner());
+    }
     return SizedBox(
       height: widget.height,
       child: Stack(
@@ -134,6 +150,51 @@ class _UpcomingBannerState extends State<UpcomingBanner> {
         gradient: active ? AppColors.brand : null,
         color: active ? null : Colors.white.withValues(alpha: 0.45),
       ),
+    );
+  }
+}
+
+/// Shown in the hero band when nothing is on sale. Stays plain until the first
+/// catalog load finishes, so it never claims that before it is known.
+class ComingSoonBanner extends StatelessWidget {
+  const ComingSoonBanner({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final loading = EventsData.of(context).source == CatalogSource.loading;
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF00145C), Color(0xFF0026C8)],
+        ),
+      ),
+      child: loading
+          ? const SizedBox.expand()
+          : Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 72),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      s.comingSoonTitle,
+                      textAlign: TextAlign.center,
+                      style: KioskText.display.copyWith(fontSize: 54, height: 1.1, color: Colors.white),
+                    ),
+                    const SizedBox(height: 18),
+                    Text(
+                      s.comingSoonBody,
+                      textAlign: TextAlign.center,
+                      style: KioskText.body
+                          .copyWith(fontSize: 22, color: Colors.white.withValues(alpha: 0.85)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
     );
   }
 }

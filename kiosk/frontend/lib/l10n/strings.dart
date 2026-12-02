@@ -44,6 +44,12 @@ class S {
 
   // Upcoming banner
   String get upcoming => _t('Удахгүй болох тоглолтууд', 'Upcoming events');
+  String get comingSoonTitle =>
+      _t('Удахгүй арга хэмжээ нэмэгдэх болно', 'New events coming soon');
+  String get comingSoonBody => _t(
+        'Одоогоор зарагдаж буй тасалбар алга байна. Шинэ арга хэмжээг эндээс хараарай.',
+        'There are no tickets on sale right now. New events will appear here.',
+      );
   String get upcomingTag => _t('Удахгүй болох', 'Upcoming');
 
   // FAQ

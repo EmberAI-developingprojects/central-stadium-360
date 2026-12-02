@@ -35,7 +35,6 @@ class EventsService {
         for (final e in list)
           if (e is Map<String, dynamic>) Event.fromJson(e),
       ];
-      if (events.isEmpty) throw const EventsException('Empty catalog');
       return events;
     } on EventsException {
       rethrow;
