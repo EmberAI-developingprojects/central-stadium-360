@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Stats } from "../components/Stats";
 import { dateText, timeText, weekdayText } from "../lib/dates";
 import { Link } from "react-router-dom";
 import { deleteEvent, listAdminEvents, listOrders } from "../../data/store";
@@ -135,15 +136,15 @@ function ChannelChips({ event }: { event: AdminEventRecord }) {
       {event.showOnWeb && (
         <span
           className={`${CHIP_CLS} bg-[#eef0fd] text-brand-blue ring-[#dadffb]`}
-          title="Вэб сайт дээр нэмэгдсэн"
+          title="Сайт дээр зарагдана"
         >
-          Вэб
+          Онлайн
         </span>
       )}
       {event.showOnKiosk && (
         <span
           className={`${CHIP_CLS} bg-amber-50 text-amber-700 ring-amber-100`}
-          title="Киоск дээр нэмэгдсэн"
+          title="Киоск дээр зарагдана"
         >
           Киоск
         </span>
@@ -151,9 +152,9 @@ function ChannelChips({ event }: { event: AdminEventRecord }) {
       {!event.showOnWeb && !event.showOnKiosk && (
         <span
           className={`${CHIP_CLS} bg-zinc-100 text-zinc-500 ring-zinc-200`}
-          title="Хаана ч нэмэгдээгүй"
+          title="Сайт, киоскийн алинд ч гарахгүй"
         >
-          Нийтлээгүй
+          Нуусан
         </span>
       )}
     </>
@@ -282,7 +283,7 @@ export default function EventsList() {
         <div className={ADMIN_PAGE_HEADER_CLS}>
           <div>
             <h2>Арга хэмжээ</h2>
-            <p>Удахгүй болох тоглолтуудыг үүсгэх, засах.</p>
+            <p>Онлайн болон киоск дээр зарагдах тоглолт, үзвэрүүд.</p>
           </div>
         </div>
         <SkeletonStatGrid count={3} />
@@ -297,7 +298,7 @@ export default function EventsList() {
       <div className={ADMIN_PAGE_HEADER_CLS}>
         <div>
           <h2>Арга хэмжээ</h2>
-          <p>Удахгүй болох тоглолтуудыг үүсгэх, засах.</p>
+          <p>Онлайн болон киоск дээр зарагдах тоглолт, үзвэрүүд.</p>
         </div>
         <Link
           to="/admin/events/new"
@@ -317,31 +318,18 @@ export default function EventsList() {
             <line x1="12" y1="5" x2="12" y2="19" />
             <line x1="5" y1="12" x2="19" y2="12" />
           </svg>
-          Шинэ арга хэмжээ
+          Арга хэмжээ нэмэх
         </Link>
       </div>
 
       {events.length > 0 && (
-        <div className="grid gap-3 mb-5 [grid-template-columns:repeat(3,minmax(0,1fr))] max-[980px]:[grid-template-columns:repeat(2,minmax(0,1fr))] max-[640px]:gap-2.5 max-[640px]:mb-4">
-          <StatCard
-            label="Нийт"
-            value={stats.total.toString()}
-            sub={
-              stats.upcoming > 0 ? `${stats.upcoming} удахгүй` : "удахгүй алга"
-            }
-          />
-          <StatCard
-            label="Шууд эфирт"
-            value={stats.live.toString()}
-            sub={stats.live > 0 ? "одоо явагдаж байна" : "идэвхтэй эфир алга"}
-            accent={stats.live > 0 ? "live" : undefined}
-          />
-          <StatCard
-            label="Орлого"
-            value={money(stats.revenue)}
-            sub={`${stats.totalSales} тасалбар зарагдсан`}
-          />
-        </div>
+        <Stats
+          items={[
+            { label: "Удахгүй болох", value: String(stats.upcoming) },
+            { label: "Одоо шууд эфирт", value: String(stats.live), tone: stats.live > 0 ? "good" : undefined },
+            { label: "Онлайн орлого", value: money(stats.revenue), sub: `${stats.totalSales} тасалбар` },
+          ]}
+        />
       )}
 
       {events.length > 0 && (
@@ -365,7 +353,7 @@ export default function EventsList() {
             <input
               ref={searchRef}
               type="search"
-              placeholder="Хайх"
+              placeholder="Нэрээр хайх"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               className="!pl-9"
@@ -398,9 +386,9 @@ export default function EventsList() {
             {(
               [
                 ["all", "Бүгд"],
-                ["web", "Вэб"],
+                ["web", "Онлайн"],
                 ["kiosk", "Киоск"],
-                ["live", "Шууд"],
+                ["live", "Шууд эфирт"],
                 ["upcoming", "Удахгүй"],
                 ["ended", "Дууссан"],
               ] as Array<[StatusFilter, string]>
@@ -432,13 +420,13 @@ export default function EventsList() {
       {events.length === 0 ? (
         <EmptyState
           title="Арга хэмжээ алга"
-          description="Эхлэхийн тулд «Шинэ арга хэмжээ» товч дээр дарна уу."
+          description="Эхлэхийн тулд «Арга хэмжээ нэмэх» товч дээр дарна уу."
           action={
             <Link
               to="/admin/events/new"
               className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_PRIMARY_CLS}`}
             >
-              + Шинэ арга хэмжээ
+              + Арга хэмжээ нэмэх
             </Link>
           }
         />
@@ -471,9 +459,9 @@ export default function EventsList() {
                   <th>Арга хэмжээ</th>
                   <th>Огноо</th>
                   <th>Төлөв</th>
-                  <th style={{ textAlign: "right" }}>Шууд / Нөхөж үзэх</th>
+                  <th style={{ textAlign: "right" }}>Үнэ: шууд / нөхөж</th>
                   <th style={{ textAlign: "center" }}>Бичлэг</th>
-                  <th style={{ textAlign: "center" }}>Зарагдсан</th>
+                  <th style={{ textAlign: "center" }}>Онлайн зарсан</th>
                   <th style={{ width: 1 }} />
                 </tr>
               </thead>
@@ -527,14 +515,11 @@ export default function EventsList() {
                                 to={`/admin/events/${e.id}`}
                                 className="text-zinc-900 no-underline font-medium hover:underline underline-offset-[3px] decoration-zinc-300 truncate"
                               >
-                                {e.title || "Untitled"}
+                                {e.title || "Нэргүй"}
                               </Link>
                             </div>
                             <div className="text-[11.5px] text-zinc-500 mt-0.5 flex items-center gap-1.5">
                               <ChannelChips event={e} />
-                              <span className="font-mono text-[10.5px] text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {e.id.slice(0, 8)}
-                              </span>
                             </div>
                           </div>
                         </div>
@@ -556,9 +541,9 @@ export default function EventsList() {
                         style={{ textAlign: "right" }}
                         className="tabular-nums text-zinc-900 font-medium"
                       >
-                        <div>{money(e.live_price || e.base)}</div>
+                        <div>{e.showOnWeb ? money(e.live_price || e.base) : "—"}</div>
                         <div className="text-[11.5px] text-zinc-500 mt-0.5">
-                          {e.replay_price > 0 ? money(e.replay_price) : "—"}
+                          {e.showOnWeb && e.replay_price > 0 ? money(e.replay_price) : ""}
                         </div>
                       </td>
                       <td
@@ -574,7 +559,7 @@ export default function EventsList() {
                                 : "text-zinc-400"
                           }
                         >
-                          {e.recording_count}/4
+                          {e.showOnWeb ? `${Math.min(e.recording_count, 4)}/4` : "—"}
                         </span>
                       </td>
                       <td
@@ -658,7 +643,7 @@ export default function EventsList() {
                         to={`/admin/events/${e.id}`}
                         className={`${ADMIN_LINK_CLS} min-w-0`}
                       >
-                        {e.title || "Untitled"}
+                        {e.title || "Нэргүй"}
                       </Link>
                     </div>
                     <StatusBadge status={status} hint={relative} />
@@ -682,14 +667,14 @@ export default function EventsList() {
 
                   <div className={ADMIN_MOBILE_ROW_CLS}>
                     <span className={ADMIN_MOBILE_LABEL_CLS}>
-                      Шууд / Нөхөж үзэх
+                      Үнэ: шууд / нөхөж
                     </span>
                     <span
                       className={`${ADMIN_MOBILE_VALUE_CLS} tabular-nums font-medium`}
                     >
-                      {money(e.live_price || e.base)}
+                      {e.showOnWeb ? money(e.live_price || e.base) : "—"}
                       <span className="block text-[11.5px] font-normal text-zinc-500">
-                        {e.replay_price > 0 ? money(e.replay_price) : "—"}
+                        {e.showOnWeb && e.replay_price > 0 ? money(e.replay_price) : ""}
                       </span>
                     </span>
                   </div>
@@ -705,12 +690,12 @@ export default function EventsList() {
                             : "!text-zinc-400"
                       }`}
                     >
-                      {e.recording_count}/4
+                      {e.showOnWeb ? `${Math.min(e.recording_count, 4)}/4` : "—"}
                     </span>
                   </div>
 
                   <div className={ADMIN_MOBILE_ROW_CLS}>
-                    <span className={ADMIN_MOBILE_LABEL_CLS}>Зарагдсан</span>
+                    <span className={ADMIN_MOBILE_LABEL_CLS}>Онлайн зарсан</span>
                     <span
                       className={`${ADMIN_MOBILE_VALUE_CLS} tabular-nums ${
                         sales > 0 ? "font-medium" : "!text-zinc-400"
@@ -747,40 +732,6 @@ export default function EventsList() {
   );
 }
 
-function StatCard({
-  label,
-  value,
-  sub,
-  accent,
-}: {
-  label: string;
-  value: string;
-  sub: string;
-  accent?: "live";
-}) {
-  const valueColor = accent === "live" ? "text-red-600" : "text-zinc-900";
-  return (
-    <div className="bg-white border border-[#ececef] rounded-xl p-4 max-[640px]:min-w-0 max-[640px]:p-3.5">
-      <div className="flex items-center gap-1.5 max-[640px]:min-w-0">
-        {accent === "live" && (
-          <span className="relative inline-flex h-2 w-2">
-            <span className="absolute inset-0 rounded-full bg-red-500 opacity-75 animate-ping" />
-            <span className="relative inline-flex h-2 w-2 rounded-full bg-red-500" />
-          </span>
-        )}
-        <span className="text-[12px] text-zinc-500 font-medium">
-          {label}
-        </span>
-      </div>
-      <div
-        className={`text-[22px] font-semibold tracking-[-0.02em] leading-none mt-2 max-[640px]:text-[20px] max-[640px]:leading-tight max-[640px]:[overflow-wrap:anywhere] ${valueColor}`}
-      >
-        {value}
-      </div>
-      <div className="text-[11.5px] text-zinc-500 mt-2">{sub}</div>
-    </div>
-  );
-}
 
 function StatusBadge({ status, hint }: { status: StatusKind; hint: string }) {
   if (status === "live") {
@@ -790,7 +741,7 @@ function StatusBadge({ status, hint }: { status: StatusKind; hint: string }) {
           <span className="absolute inset-0 rounded-full bg-red-500 opacity-75 animate-ping" />
           <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-red-500" />
         </span>
-        ШУУД
+        Шууд эфирт
       </span>
     );
   }

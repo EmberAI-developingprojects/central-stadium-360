@@ -131,7 +131,7 @@ function ConfirmDialog({
   return (
     <div
       className="fixed inset-0 z-[400] flex items-center justify-center px-4 animate-admin-fade-in max-[640px]:px-3 max-[640px]:[padding-top:max(1rem,env(safe-area-inset-top))] max-[640px]:[padding-bottom:max(1rem,env(safe-area-inset-bottom))]"
-      role="dialog"
+      role="alertdialog"
       aria-modal="true"
       aria-labelledby="confirm-title"
     >

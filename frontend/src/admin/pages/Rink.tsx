@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Columns, FormBar, INPUT_CLS, NumberField, NumberInput, PageHeader, Section, TextField, Toggle } from "../components/Form";
+import { Stats } from "../components/Stats";
 import { Link } from "react-router-dom";
 import type { AdminRink, AdminRinkInput, AdminRinkLive, AdminRinkSession } from "@cs360/shared";
 import { api } from "../../lib/api";
@@ -11,14 +13,10 @@ import {
   ADMIN_BADGE_CLS,
   ADMIN_BADGE_PAID_CLS,
   ADMIN_BTN_CLS,
+  ADMIN_BTN_DANGER_CLS,
   ADMIN_BTN_PRIMARY_CLS,
   ADMIN_BTN_SM_CLS,
-  ADMIN_CARD_CLS,
   ADMIN_EMPTY_CLS,
-  ADMIN_FIELD_CLS,
-  ADMIN_FORM_ROW_CLS,
-  ADMIN_PAGE_HEADER_CLS,
-  ADMIN_STAT_CARD_CLS,
   ADMIN_TABLE_CLS,
   ADMIN_TABLE_WRAP_CLS,
   ADMIN_TABS_CLS,
@@ -70,14 +68,14 @@ function toInput(f: Form): AdminRinkInput | string {
   const duration = int(f.duration);
   const overtime = int(f.overtime);
   if (!f.title.trim()) return "Нэр оруулна уу.";
-  if (Number.isNaN(price)) return "Үнэ буруу байна.";
-  if (Number.isNaN(duration) || duration < 1) return "Хугацаа буруу байна.";
-  if (Number.isNaN(overtime)) return "Минутын нэмэлт төлбөр буруу байна.";
+  if (Number.isNaN(price)) return "Тасалбарын үнийг оруулна уу.";
+  if (Number.isNaN(duration) || duration < 1) return "Гулгах хугацааг минутаар оруулна уу.";
+  if (Number.isNaN(overtime)) return "Хэтэрсэн минутын төлбөрийг оруулна уу.";
   const sizes = f.sizes
     .filter((s) => s.size.trim() || s.count.trim())
     .map((s) => ({ size: s.size.trim(), count: int(s.count || "0") }));
   if (sizes.length === 0) return "Дор хаяж нэг размер оруулна уу.";
-  if (sizes.some((s) => !s.size || Number.isNaN(s.count))) return "Размер, тоогоо шалгана уу.";
+  if (sizes.some((s) => !s.size || Number.isNaN(s.count))) return "Размер бүрийн дугаар, тоог оруулна уу.";
   return { title: f.title.trim(), price, duration_minutes: duration, overtime_per_minute: overtime, on_sale: f.on_sale, sizes };
 }
 
@@ -104,98 +102,108 @@ function RinkSettings({ rink, onSaved }: { rink: AdminRink | null; onSaved: (r: 
     setBusy(true);
     const res = rink ? await api.admin.rink.update(rink.id, input) : await api.admin.rink.create(input);
     setBusy(false);
-    if (!res.ok) return setError(ERRORS[res.error] ?? `Хадгалахад алдаа гарлаа (${res.error}).`);
-    toast.success("Хадгаллаа.");
+    if (!res.ok) return setError(ERRORS[res.error] ?? `Хадгалж чадсангүй (${res.error}).`);
+    toast.success("Өөрчлөлт хадгалагдлаа.");
     onSaved(res.data);
   };
 
   return (
-    <form className={ADMIN_CARD_CLS} onSubmit={onSubmit}>
-      <h3>{rink ? "Тохиргоо" : "Мөсөн гулгуур нээх"}</h3>
-      <div className={ADMIN_FORM_ROW_CLS}>
-        <div className={ADMIN_FIELD_CLS}>
-          <label>Нэр (kiosk дээр харагдана)</label>
-          <input value={form.title} onChange={(e) => set("title", e.target.value)} />
-        </div>
-        <div className={ADMIN_FIELD_CLS}>
-          <label>Тасалбарын үнэ (₮)</label>
-          <input inputMode="numeric" value={form.price} onChange={(e) => set("price", e.target.value)} placeholder="15000" />
-        </div>
-      </div>
-      <div className={`${ADMIN_FORM_ROW_CLS} mt-5`}>
-        <div className={ADMIN_FIELD_CLS}>
-          <label>Гулгах хугацаа (минут)</label>
-          <input inputMode="numeric" value={form.duration} onChange={(e) => set("duration", e.target.value)} />
-        </div>
-        <div className={ADMIN_FIELD_CLS}>
-          <label>Хэтэрсэн минут бүрийн төлбөр (₮)</label>
-          <input inputMode="numeric" value={form.overtime} onChange={(e) => set("overtime", e.target.value)} />
-        </div>
-      </div>
-      <label className="flex items-center gap-2 text-[13px] mt-5">
-        <input type="checkbox" checked={form.on_sale} onChange={(e) => set("on_sale", e.target.checked)} />
-        Kiosk дээр зарагдаж байна
-      </label>
+    <form onSubmit={onSubmit} noValidate className="flex max-w-[860px] flex-col gap-5">
+      <Section title="Киоск дээр зарах">
+        <Toggle
+          label="Мөсөн гулгуурын тасалбар зарж байна"
+          hint="Унтраавал киоск дээрээс алга болно. Аль хэдийн авсан тасалбарт нөлөөлөхгүй."
+          checked={form.on_sale}
+          onChange={(v) => set("on_sale", v)}
+        />
+        <TextField label="Нэр" required value={form.title} onChange={(v) => set("title", v)} hint="Киоск болон тасалбар дээр харагдана." />
+      </Section>
 
-      <h4 className="text-[13px] font-semibold mt-6 mb-2">Гутлын размер ба тоо</h4>
-      {form.sizes.length === 0 ? (
-        <p className="m-0 text-[13px] text-zinc-500">Размер нэмээгүй байна.</p>
-      ) : (
-      <div className={ADMIN_TABLE_WRAP_CLS}>
-        <table className={ADMIN_TABLE_CLS}>
-          <thead>
-            <tr>
-              <th>Размер</th>
-              <th>Нийт гутал</th>
-              <th>Гадуур</th>
-              <th>Зарах боломжтой</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
+      <Section title="Үнэ ба хугацаа">
+        <Columns>
+          <NumberField label="Нэг тасалбарын үнэ" required value={form.price} onChange={(v) => set("price", v)} unit="₮" placeholder="15,000" hint="Бүх размерт ижил." />
+          <NumberField label="Гулгах хугацаа" required value={form.duration} onChange={(v) => set("duration", v)} unit="минут" placeholder="120" hint="Орохдоо уншуулснаас эхэлнэ." />
+        </Columns>
+        <Columns>
+          <NumberField
+            label="Хэтэрсэн минут бүрийн төлбөр"
+            required
+            value={form.overtime}
+            onChange={(v) => set("overtime", v)}
+            unit="₮"
+            placeholder="3,000"
+            hint={form.overtime ? `Жишээ: 10 минут хэтэрвэл ${mnt(Number(form.overtime) * 10)}.` : undefined}
+          />
+        </Columns>
+      </Section>
+
+      <Section title="Гутал" hint="Размер бүрээс хэдэн хос байгааг оруулна. Бүгд гадуур байгаа размер киоск дээр зарагдахгүй.">
+        {form.sizes.length > 0 && (
+          <div>
+            <div className={`${SIZE_ROW_CLS} border-b border-[#e6e8ee] pb-2 text-[12.5px] text-zinc-600 max-[640px]:hidden`} aria-hidden="true">
+              <span>Размер</span>
+              <span>Нийт хос</span>
+              <span>Одоо гадуур</span>
+              <span>Үлдсэн</span>
+              <span />
+            </div>
             {form.sizes.map((s, i) => {
               const live = outBySize.get(s.size.trim());
+              const out = live?.out ?? 0;
               return (
-                <tr key={i}>
-                  <td>
-                    <input aria-label="Размер" value={s.size} onChange={(e) => setSize(i, { size: e.target.value })} className="w-20 border border-zinc-200 rounded px-2 py-1" />
-                  </td>
-                  <td>
-                    <input aria-label="Нийт гутал" inputMode="numeric" value={s.count} onChange={(e) => setSize(i, { count: e.target.value })} className="w-20 border border-zinc-200 rounded px-2 py-1" />
-                  </td>
-                  <td>{live?.out ?? 0}</td>
-                  <td>{live?.available ?? "—"}</td>
-                  <td>
+                <div key={i} className={`${SIZE_ROW_CLS} border-b border-[#eceef3] py-3`}>
+                  <div>
+                    <span className={SIZE_LABEL_CLS}>Размер</span>
+                    <input aria-label={`${i + 1}-р размер`} inputMode="numeric" className={INPUT_CLS} value={s.size} placeholder="38" onChange={(e) => setSize(i, { size: e.target.value })} />
+                  </div>
+                  <div>
+                    <span className={SIZE_LABEL_CLS}>Нийт хос</span>
+                    <NumberInput aria-label={`Размер ${s.size || i + 1}: нийт хос`} value={s.count} onChange={(v) => setSize(i, { count: v })} placeholder="0" />
+                  </div>
+                  <span className="text-[14px] tabular-nums text-zinc-700">
+                    <span className={SIZE_LABEL_CLS}>Одоо гадуур</span>
+                    {out}
+                  </span>
+                  <span className="text-[14px] tabular-nums text-zinc-700">
+                    <span className={SIZE_LABEL_CLS}>Үлдсэн</span>
+                    {live ? live.available : "—"}
+                  </span>
+                  <div className="text-right max-[640px]:col-span-2 max-[640px]:text-left">
                     <button
                       type="button"
-                      className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS}`}
-                      disabled={(live?.out ?? 0) > 0}
-                      title={(live?.out ?? 0) > 0 ? "Гадуур байгаа гуталтай размерыг хасах боломжгүй" : undefined}
+                      className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS} ${ADMIN_BTN_DANGER_CLS}`}
+                      disabled={out > 0}
+                      title={out > 0 ? "Гадуур байгаа гутал буцаж ирсний дараа хасна" : undefined}
+                      aria-label={`Размер ${s.size || i + 1}: хасах`}
                       onClick={() => set("sizes", form.sizes.filter((_, j) => j !== i))}
                     >
                       Хасах
                     </button>
-                  </td>
-                </tr>
+                  </div>
+                </div>
               );
             })}
-          </tbody>
-        </table>
-      </div>
-      )}
-      <button type="button" className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS} mt-2`} onClick={() => set("sizes", [...form.sizes, { size: "", count: "" }])}>
-        + Размер нэмэх
-      </button>
+          </div>
+        )}
+        <div>
+          <button type="button" className={ADMIN_BTN_CLS} onClick={() => set("sizes", [...form.sizes, { size: "", count: "" }])}>
+            Размер нэмэх
+          </button>
+        </div>
+      </Section>
 
-      {error && <div className={`${ADMIN_ALERT_CLS} mt-3`} role="alert">{error}</div>}
-      <div className="mt-4">
+      <FormBar error={error}>
         <button type="submit" disabled={busy} className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_PRIMARY_CLS}`}>
-          {busy ? "Хадгалж байна…" : rink ? "Хадгалах" : "Нээх"}
+          {busy ? "Хадгалж байна…" : rink ? "Өөрчлөлтийг хадгалах" : "Мөсөн гулгуур нээх"}
         </button>
-      </div>
+      </FormBar>
     </form>
   );
 }
+
+const SIZE_ROW_CLS =
+  "grid grid-cols-[120px_140px_1fr_1fr_90px] items-center gap-4 max-[640px]:grid-cols-2 max-[640px]:gap-3";
+const SIZE_LABEL_CLS = "hidden max-[640px]:block mb-1 text-[12.5px] text-zinc-600";
 
 function SessionTable({
   title,
@@ -289,7 +297,7 @@ export default function Rink() {
 
   const loadRinks = useCallback(async () => {
     const res = await api.admin.rink.list();
-    if (!res.ok) return setLoadError("Ачаалахад алдаа гарлаа.");
+    if (!res.ok) return setLoadError("Мөсөн гулгуурын мэдээлэл ачаалагдсангүй. Хуудсыг дахин ачаална уу.");
     setRinks(res.data);
   }, []);
 
@@ -314,9 +322,9 @@ export default function Rink() {
 
   const onCash = async (s: AdminRinkSession) => {
     const ok = await confirm({
-      title: "Бэлнээр төлсөн үү?",
-      message: `${s.phone ?? s.code} — ${mnt(s.overtime_amount)} бэлнээр хүлээн авснаар бүртгэнэ.`,
-      confirmLabel: "Тийм, төлсөн",
+      title: "Бэлэн мөнгө авсан уу?",
+      message: `${s.phone ?? s.code} — ${mnt(s.overtime_amount)} бэлнээр авсан гэж бүртгэж, гутлыг буцаан зарна.`,
+      confirmLabel: "Авсан, бүртгэх",
       cancelLabel: "Болих",
     });
     if (!ok) return;
@@ -334,31 +342,22 @@ export default function Rink() {
 
   return (
     <>
-      <div className={ADMIN_PAGE_HEADER_CLS}>
-        <div>
-          <h2>Мөсөн гулгуур</h2>
-          <p>Гутал түрээс, гулгаж буй хүмүүс, хэтэрсэн хугацааны төлбөр</p>
-        </div>
+      <PageHeader title="Мөсөн гулгуур" lead="Гулгаж буй хүмүүс, хэтэрсэн хугацааны төлбөр, үнэ ба гутлын тохиргоо.">
         <Link to="/scanner" className={ADMIN_BTN_CLS}>
-          Шалгагч ба LED
+          Тасалбар уншуулах, LED
         </Link>
-      </div>
+      </PageHeader>
 
       {live && (
-        <div className="grid grid-cols-5 gap-3 mb-5 max-[980px]:grid-cols-3 max-[640px]:grid-cols-2 max-[640px]:gap-2">
-          {[
-            ["Өнөөдөр зарагдсан", String(live.totals.sold_today)],
-            ["Мөсөн дээр", String(live.totals.on_ice)],
-            ["Төлбөр хүлээгдэж буй", String(live.totals.overdue)],
-            ["Нэмэлт төлбөр, QPay", mnt(live.totals.overtime_paid_qpay)],
-            ["Нэмэлт төлбөр, бэлэн", mnt(live.totals.overtime_paid_cash)],
-          ].map(([label, value]) => (
-            <div key={label} className={ADMIN_STAT_CARD_CLS}>
-              <div className="text-[12px] text-zinc-500">{label}</div>
-              <div className="text-[22px] font-semibold tabular-nums">{value}</div>
-            </div>
-          ))}
-        </div>
+        <Stats
+          items={[
+            { label: "Мөсөн дээр", value: String(live.totals.on_ice) },
+            { label: "Төлбөр хүлээж буй", value: String(live.totals.overdue), tone: live.totals.overdue > 0 ? "bad" : undefined },
+            { label: "Өнөөдөр зарсан", value: String(live.totals.sold_today) },
+            { label: "Нэмэлт төлбөр, QPay", value: mnt(live.totals.overtime_paid_qpay) },
+            { label: "Нэмэлт төлбөр, бэлэн", value: mnt(live.totals.overtime_paid_cash) },
+          ]}
+        />
       )}
 
       {rink && (
@@ -367,7 +366,7 @@ export default function Rink() {
             [
               ["now", `Одоо${live ? ` (${live.active.length + live.overdue.length})` : ""}`],
               ["done", `Дууссан${live ? ` (${live.done_today.length})` : ""}`],
-              ["settings", "Үнэ ба гутал"],
+              ["settings", "Тохиргоо"],
             ] as [TabId, string][]
           ).map(([id, label]) => (
             <button key={id} type="button" className={tab === id ? "is-active" : undefined} onClick={() => setTab(id)}>
@@ -380,7 +379,7 @@ export default function Rink() {
       {rink && live && tab === "now" && (
         <div className="flex flex-col gap-4">
           {live.overdue.length > 0 && (
-            <SessionTable title="Нэмэлт төлбөр хүлээгдэж буй" rows={live.overdue} now={now} kind="overdue" onCash={onCash} />
+            <SessionTable title="Нэмэлт төлбөр төлөх хүмүүс" rows={live.overdue} now={now} kind="overdue" onCash={onCash} />
           )}
           <SessionTable title="Мөсөн дээр" rows={live.active} now={now} kind="active" />
         </div>

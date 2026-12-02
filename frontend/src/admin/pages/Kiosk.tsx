@@ -69,10 +69,9 @@ export default function Kiosk() {
     <>
       <div className={ADMIN_PAGE_HEADER_CLS}>
         <div>
-          <h2>Киоск — борлуулалтын тайлан</h2>
+          <h2>Киоск борлуулалт</h2>
           <p>
-            Арга хэмжээний дүүргэлт, орлого, киоскийн тооцоо, борлуулалтын түүх.
-            Тасалбар зарах үйлдэл нь киоск дээр өөр дээр нь хийгдэнэ.
+            Цэнгэлдэх дээрх киоск дээр зарагдсан тасалбар, орлого.
           </p>
         </div>
       </div>
@@ -83,28 +82,28 @@ export default function Kiosk() {
           className={tab === "overview" ? "is-active" : undefined}
           onClick={() => setTab("overview")}
         >
-          Тойм
+          Арга хэмжээгээр
         </button>
         <button
           type="button"
           className={tab === "recon" ? "is-active" : undefined}
           onClick={() => setTab("recon")}
         >
-          Тооцоо
+          Орлогын тооцоо
         </button>
         <button
           type="button"
           className={tab === "admission" ? "is-active" : undefined}
           onClick={() => setTab("admission")}
         >
-          Нэвтрэлт
+          Хаалгаар орсон
         </button>
         <button
           type="button"
           className={tab === "sales" ? "is-active" : undefined}
           onClick={() => setTab("sales")}
         >
-          Борлуулалт
+          Бүх захиалга
         </button>
       </div>
 
@@ -188,7 +187,7 @@ function SellThroughPanel() {
           value={scope}
           onChange={setScope}
           options={[
-            ["onsale", "Зарж буй"],
+            ["onsale", "Одоо зарж буй"],
             ["all", "Бүгд"],
           ]}
         />
@@ -214,7 +213,7 @@ function SellThroughPanel() {
         <>
           <div className="grid gap-3 mb-5 [grid-template-columns:repeat(4,minmax(0,1fr))] max-[980px]:[grid-template-columns:repeat(2,minmax(0,1fr))] max-[480px]:[grid-template-columns:minmax(0,1fr)]">
             <StatCard
-              label="Нийт багтаамж"
+              label="Зарах нийт тоо"
               value={report.totals.capacity.toLocaleString("en-US")}
               sub="нийт тасалбар"
             />
@@ -226,16 +225,16 @@ function SellThroughPanel() {
             <StatCard
               label="Орлого"
               value={money(report.totals.revenue)}
-              sub="биечлэн борлуулалт"
+              sub="киоскоор"
             />
             <StatCard
-              label="Дүүргэлт"
+              label="Зарагдсан хувь"
               value={pctText(
                 report.totals.capacity > 0
                   ? report.totals.sold / report.totals.capacity
                   : 0,
               )}
-              sub="нийт дундаж"
+              sub="нийт тооноос"
             />
           </div>
 
@@ -279,7 +278,7 @@ function SellThroughEventCard({ event }: { event: AdminSellThroughEvent }) {
 
       {event.zones.length === 0 ? (
         <div className="px-5 py-4 text-[13px] text-zinc-500 max-[640px]:px-4">
-          Тасалбарын төрөл тохируулаагүй.
+          Тасалбарын төрөл нэмээгүй байна.
         </div>
       ) : (
         <>
@@ -287,7 +286,7 @@ function SellThroughEventCard({ event }: { event: AdminSellThroughEvent }) {
             <thead>
               <tr>
                 <th>Төрөл</th>
-                <th style={{ width: "34%" }}>Дүүргэлт</th>
+                <th style={{ width: "34%" }}>Зарагдсан хувь</th>
                 <th style={{ textAlign: "right" }}>Үнэ</th>
                 <th style={{ textAlign: "center" }}>Зарагдсан</th>
                 <th style={{ textAlign: "right" }}>Орлого</th>
@@ -485,7 +484,7 @@ function ReconciliationPanel() {
               </div>
               <div className="flex justify-between text-[12px] text-zinc-500 mt-2 tabular-nums max-[640px]:flex-wrap max-[640px]:gap-x-3 max-[640px]:gap-y-0.5">
                 <span>QPay {money(mix?.qpay ?? 0)}</span>
-                <span>Карт/Бэлэн {money(mix?.card ?? 0)}</span>
+                <span>Карт, бэлэн {money(mix?.card ?? 0)}</span>
               </div>
             </div>
           </div>
@@ -501,11 +500,11 @@ function ReconciliationPanel() {
                 <table className={ADMIN_TABLE_CLS}>
                   <thead>
                     <tr>
-                      <th>Киоск / Ажилтан</th>
+                      <th>Киоск, ажилтан</th>
                       <th style={{ textAlign: "center" }}>Захиалга</th>
                       <th style={{ textAlign: "center" }}>Тасалбар</th>
                       <th style={{ textAlign: "right" }}>QPay</th>
-                      <th style={{ textAlign: "right" }}>Карт/Бэлэн</th>
+                      <th style={{ textAlign: "right" }}>Карт, бэлэн</th>
                       <th style={{ textAlign: "right" }}>Нийт</th>
                     </tr>
                   </thead>
@@ -586,7 +585,7 @@ function ReconciliationPanel() {
                       </span>
                     </div>
                     <div className={ADMIN_MOBILE_ROW_CLS}>
-                      <span className={ADMIN_MOBILE_LABEL_CLS}>Карт/Бэлэн</span>
+                      <span className={ADMIN_MOBILE_LABEL_CLS}>Карт, бэлэн</span>
                       <span className={`${ADMIN_MOBILE_VALUE_CLS} tabular-nums`}>
                         {money(k.card)}
                       </span>
@@ -672,7 +671,7 @@ function AdmissionPanel() {
           value={scope}
           onChange={setScope}
           options={[
-            ["onsale", "Зарж буй"],
+            ["onsale", "Одоо зарж буй"],
             ["all", "Бүгд"],
           ]}
         />
@@ -708,12 +707,12 @@ function AdmissionPanel() {
         <>
           <div className="grid gap-3 mb-5 [grid-template-columns:repeat(4,minmax(0,1fr))] max-[980px]:[grid-template-columns:repeat(2,minmax(0,1fr))] max-[480px]:[grid-template-columns:minmax(0,1fr)]">
             <StatCard
-              label="Нэвтэрсэн"
+              label="Орсон"
               value={totals.admitted.toLocaleString("en-US")}
               sub="уншуулсан тасалбар"
             />
             <StatCard
-              label="Гарсан тасалбар"
+              label="Зарсан тасалбар"
               value={totals.sold.toLocaleString("en-US")}
               sub="нийт зарагдсан"
             />
@@ -723,9 +722,9 @@ function AdmissionPanel() {
               sub="хүлээгдэж буй"
             />
             <StatCard
-              label="Дүүргэлт"
+              label="Орсон хувь"
               value={pctText(totals.pct)}
-              sub="нэвтэрсэн / зарагдсан"
+              sub="зарсан тасалбараас"
             />
           </div>
 
@@ -772,7 +771,7 @@ function AdmissionEventCard({ event }: { event: AdminAdmissionEvent }) {
 
       {event.zones.length === 0 ? (
         <div className="px-5 py-4 text-[13px] text-zinc-500 max-[640px]:px-4">
-          Тасалбарын төрөл тохируулаагүй.
+          Тасалбарын төрөл нэмээгүй байна.
         </div>
       ) : (
         <>
@@ -780,8 +779,8 @@ function AdmissionEventCard({ event }: { event: AdminAdmissionEvent }) {
             <thead>
               <tr>
                 <th>Төрөл</th>
-                <th style={{ width: "38%" }}>Нэвтрэлт</th>
-                <th style={{ textAlign: "center" }}>Нэвтэрсэн</th>
+                <th style={{ width: "38%" }}>Орсон хувь</th>
+                <th style={{ textAlign: "center" }}>Орсон</th>
                 <th style={{ textAlign: "center" }}>Ороогүй</th>
               </tr>
             </thead>
@@ -842,11 +841,11 @@ function RecentScans({ report }: { report: AdminAdmissionReport }) {
     <aside className="bg-white border border-[#ececef] rounded-xl p-4 self-start">
       <div className="flex items-center justify-between mb-3">
         <span className="text-[12px] text-zinc-500 font-medium">
-          Сүүлийн нэвтрэлт
+          Сүүлд орсон
         </span>
       </div>
       {report.recent.length === 0 ? (
-        <p className="text-[13px] text-zinc-500 m-0">Одоогоор нэвтрэлт алга.</p>
+        <p className="text-[13px] text-zinc-500 m-0">Одоогоор хүн ороогүй байна.</p>
       ) : (
         <div className="flex flex-col gap-1.5">
           {report.recent.map((r, i) => {
@@ -953,7 +952,7 @@ function SalesPanel() {
           <StatCard
             label="Зарагдсан тасалбар"
             value={String(stats.ticketCount)}
-            sub="биечлэн"
+            sub="киоскоор"
           />
         </div>
       )}
@@ -977,7 +976,7 @@ function SalesPanel() {
           </svg>
           <input
             type="search"
-            placeholder="Хайх"
+            placeholder="Дугаар, утсаар хайх"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             className="!pl-9 !min-w-[300px]"
@@ -1023,7 +1022,7 @@ function SalesPanel() {
           <strong>Захиалга алга</strong>
           {q || status !== "all"
             ? "Хайлтад таарсан захиалга алга байна."
-            : "Одоогоор биечлэн борлуулалт бүртгэгдээгүй байна."}
+            : "Одоогоор киоскийн борлуулалт бүртгэгдээгүй байна."}
         </div>
       ) : (
         <>
@@ -1031,7 +1030,7 @@ function SalesPanel() {
             <table className={ADMIN_TABLE_CLS}>
               <thead>
                 <tr>
-                  <th>Лавлах</th>
+                  <th>Дугаар</th>
                   <th>Арга хэмжээ</th>
                   <th>Төрөл</th>
                   <th>Худалдан авагч</th>
@@ -1140,7 +1139,7 @@ function SalesPanel() {
                     <StatusBadge status={o.status} />
                   </div>
                   <div className={ADMIN_MOBILE_ROW_CLS}>
-                    <span className={ADMIN_MOBILE_LABEL_CLS}>Лавлах</span>
+                    <span className={ADMIN_MOBILE_LABEL_CLS}>Дугаар</span>
                     <span className={`${ADMIN_MOBILE_VALUE_CLS} font-mono font-semibold tracking-tight`}>
                       {o.reference.slice(0, 8).toUpperCase()}
                     </span>

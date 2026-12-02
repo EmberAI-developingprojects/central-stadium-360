@@ -1,18 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Stats } from "../components/Stats";
 import { Link } from "react-router-dom";
 import {
   createUser,
   listOrders,
   listUsers,
-  setUserDisabled,
-  setUserRole,
 } from "../../data/store";
 import type { UserRecord, UserRole } from "../../data/store";
-import { useConfirm } from "../components/ConfirmDialog";
+import { dateText } from "../lib/dates";
+import { Modal, TextField, Field, INPUT_CLS } from "../components/Form";
+import { ROLE_HINT, ROLE_LABEL } from "../lib/roles";
 import { useToast } from "../components/Toast";
 import { EmptyState } from "../components/EmptyState";
 import {
-  SkeletonFilters,
   SkeletonStatGrid,
   SkeletonTable,
 } from "../components/Skeleton";
@@ -22,7 +22,6 @@ import {
   ADMIN_BTN_PRIMARY_CLS,
   ADMIN_BTN_SM_CLS,
   ADMIN_DESKTOP_ONLY_CLS,
-  ADMIN_FIELD_CLS,
   ADMIN_FILTERS_CLS,
   ADMIN_LINK_CLS,
   ADMIN_MOBILE_ACTIONS_CLS,
@@ -40,7 +39,6 @@ import {
 type RoleFilter = "all" | "admin" | "scanner" | "user" | "disabled";
 
 export default function UsersList() {
-  const confirm = useConfirm();
   const toast = useToast();
   const [users, setUsers] = useState<UserRecord[] | null>(null);
   const [orderCounts, setOrderCounts] = useState<Record<string, number>>({});
@@ -69,76 +67,9 @@ export default function UsersList() {
     const list = users || [];
     const admins = list.filter((u) => u.role === "admin").length;
     const disabled = list.filter((u) => u.disabled).length;
-    const active = list.filter((u) => !u.disabled).length;
-    return { total: list.length, admins, disabled, active };
+    const scanners = list.filter((u) => u.role === "scanner").length;
+    return { total: list.length, admins, disabled, scanners };
   }, [users]);
-
-  const onToggleRole = async (u: UserRecord) => {
-    const next: UserRole = u.role === "admin" ? "user" : "admin";
-    const who = u.fullname || u.identifier;
-    const nextLabel = next === "admin" ? "Админ" : "Хэрэглэгч";
-    const ok = await confirm({
-      title:
-        next === "admin"
-          ? "Хэрэглэгчийг админ болгох уу?"
-          : "Админ эрхийг хасах уу?",
-      message: (
-        <>
-          <strong className="font-semibold text-zinc-900">«{who}»</strong> -ийн
-          эрхийг{" "}
-          <strong className="font-semibold text-zinc-900">«{nextLabel}»</strong>{" "}
-          болгоно.
-        </>
-      ),
-      confirmLabel: next === "admin" ? "Админ болгох" : "Эрх хасах",
-      cancelLabel: "Болих",
-      variant: next === "admin" ? "default" : "warning",
-    });
-    if (!ok) return;
-    try {
-      await setUserRole(u.id, next);
-      toast.success(
-        next === "admin"
-          ? `«${who}» админ болсон.`
-          : `«${who}»-ийн админ эрхийг хассан.`,
-      );
-      load();
-    } catch (e) {
-      toast.error((e as Error).message || "Эрх солих боломжгүй.");
-    }
-  };
-
-  const onToggleDisabled = async (u: UserRecord) => {
-    const next = !u.disabled;
-    const who = u.fullname || u.identifier;
-    if (next) {
-      const ok = await confirm({
-        title: "Хандалтыг хязгаарлах уу?",
-        message: (
-          <>
-            <strong className="font-semibold text-zinc-900">«{who}»</strong>{" "}
-            хэрэглэгч системд нэвтэрч чадахгүй болно. Та дараа нь буцааж нээж
-            болно.
-          </>
-        ),
-        confirmLabel: "Хязгаарлах",
-        cancelLabel: "Болих",
-        variant: "danger",
-      });
-      if (!ok) return;
-    }
-    try {
-      await setUserDisabled(u.id, next);
-      toast.success(
-        next
-          ? `«${who}»-ийн хандалтыг хязгаарласан.`
-          : `«${who}»-ийг дахин идэвхжүүлсэн.`,
-      );
-      load();
-    } catch (e) {
-      toast.error((e as Error).message || "Үйлдэл амжилтгүй.");
-    }
-  };
 
   const filtered = (users || []).filter((u) => {
     if (filter === "admin" && u.role !== "admin") return false;
@@ -158,7 +89,7 @@ export default function UsersList() {
       <div className={ADMIN_PAGE_HEADER_CLS}>
         <div>
           <h2>Хэрэглэгч</h2>
-          <p>Бүртгэлтэй хэрэглэгчид. Эрх олгох, хандалт хязгаарлах.</p>
+          <p>Бүртгэлтэй хэрэглэгчид. Эрх солих бол хэрэглэгчийн нэр дээр дарна.</p>
         </div>
         <button
           type="button"
@@ -179,42 +110,21 @@ export default function UsersList() {
             <line x1="12" y1="5" x2="12" y2="19" />
             <line x1="5" y1="12" x2="19" y2="12" />
           </svg>
-          Шинэ хэрэглэгч
+          Хэрэглэгч нэмэх
         </button>
       </div>
 
       {!users ? (
         <SkeletonStatGrid count={4} />
       ) : users.length > 0 ? (
-        <div className="grid gap-3 mb-5 [grid-template-columns:repeat(4,minmax(0,1fr))] max-[980px]:[grid-template-columns:repeat(2,minmax(0,1fr))]">
-          <StatCard
-            label="Нийт хэрэглэгч"
-            value={stats.total.toString()}
-            sub={`${stats.active} идэвхтэй`}
-          />
-          <StatCard
-            label="Идэвхтэй"
-            value={stats.active.toString()}
-            sub={
-              stats.active > 0
-                ? "системд хандах эрхтэй"
-                : "идэвхтэй хэрэглэгч алга"
-            }
-            accent="active"
-          />
-          <StatCard
-            label="Админ"
-            value={stats.admins.toString()}
-            sub={stats.admins > 0 ? "" : "админ хэрэглэгч алга"}
-            accent={stats.admins > 0 ? "admin" : undefined}
-          />
-          <StatCard
-            label="Хязгаарлагдсан"
-            value={stats.disabled.toString()}
-            sub={stats.disabled > 0 ? "нэвтрэх боломжгүй" : "бүгд идэвхтэй"}
-            accent={stats.disabled > 0 ? "disabled" : undefined}
-          />
-        </div>
+        <Stats
+          items={[
+            { label: "Нийт хэрэглэгч", value: stats.total.toLocaleString("en-US") },
+            { label: "Админ", value: String(stats.admins) },
+            { label: "Шалгагч", value: String(stats.scanners) },
+            { label: "Нэвтрэх хаалттай", value: String(stats.disabled), tone: stats.disabled > 0 ? "bad" : undefined },
+          ]}
+        />
       ) : null}
 
       <div className={ADMIN_FILTERS_CLS}>
@@ -237,7 +147,7 @@ export default function UsersList() {
           <input
             ref={searchRef}
             type="search"
-            placeholder="Хайх"
+            placeholder="Нэр, утас, и-мэйлээр хайх"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             className="!pl-9"
@@ -273,7 +183,7 @@ export default function UsersList() {
               ["admin", "Админ"],
               ["scanner", "Шалгагч"],
               ["user", "Хэрэглэгч"],
-              ["disabled", "Хязгаарлагдсан"],
+              ["disabled", "Нэвтрэх хаалттай"],
             ] as Array<[RoleFilter, string]>
           ).map(([key, label]) => (
             <button
@@ -325,14 +235,14 @@ export default function UsersList() {
         ) : (
           <EmptyState
             title="Хэрэглэгч алга"
-            description="Эхний хэрэглэгчээ нэмэхийн тулд «Шинэ хэрэглэгч» товч дээр дарна уу."
+            description="Эхний хэрэглэгчээ нэмэхийн тулд «Хэрэглэгч нэмэх» товч дээр дарна уу."
             action={
               <button
                 type="button"
                 className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_PRIMARY_CLS}`}
                 onClick={() => setShowModal(true)}
               >
-                + Шинэ хэрэглэгч
+                + Хэрэглэгч нэмэх
               </button>
             }
           />
@@ -343,7 +253,7 @@ export default function UsersList() {
             <table className={ADMIN_TABLE_CLS}>
               <thead>
                 <tr>
-                  <th>Хэрэглэгч</th>
+                  <th>Нэр</th>
                   <th>Эрх</th>
                   <th style={{ textAlign: "center" }}>Захиалга</th>
                   <th>Бүртгүүлсэн</th>
@@ -402,7 +312,7 @@ export default function UsersList() {
                                       y2="19.07"
                                     />
                                   </svg>
-                                  ХЯЗГААРЛАГДСАН
+                                  Нэвтрэх хаалттай
                                 </span>
                               )}
                             </div>
@@ -446,86 +356,12 @@ export default function UsersList() {
                         )}
                       </td>
                       <td className="text-zinc-500 tabular-nums">
-                        {(u.createdAt || "").slice(0, 10) || "—"}
+                        {u.createdAt ? dateText(new Date(u.createdAt)) : "—"}
                       </td>
                       <td>
-                        <div className="inline-flex gap-1">
-                          <button
-                            type="button"
-                            onClick={() => onToggleRole(u)}
-                            title={
-                              isAdmin ? "Админ эрхийг хасах" : "Админ болгох"
-                            }
-                            aria-label={
-                              isAdmin ? "Админ эрхийг хасах" : "Админ болгох"
-                            }
-                            className={`inline-flex h-8 w-8 items-center justify-center rounded-md border transition-colors ${
-                              isAdmin
-                                ? "border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100"
-                                : "border-[#e4e4e7] bg-white text-zinc-600 hover:bg-violet-50 hover:text-violet-700 hover:border-violet-200"
-                            }`}
-                          >
-                            <svg
-                              width="14"
-                              height="14"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="1.8"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              aria-hidden="true"
-                            >
-                              <path d="M12 2l3 7h7l-5.5 4 2 8L12 17l-6.5 4 2-8L2 9h7z" />
-                            </svg>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onToggleDisabled(u)}
-                            title={
-                              u.disabled ? "Дахин идэвхжүүлэх" : "Хязгаарлах"
-                            }
-                            aria-label={
-                              u.disabled ? "Дахин идэвхжүүлэх" : "Хязгаарлах"
-                            }
-                            className={`inline-flex h-8 w-8 items-center justify-center rounded-md border transition-colors ${
-                              u.disabled
-                                ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                                : "border-[#e4e4e7] bg-white text-zinc-600 hover:bg-red-50 hover:text-red-600 hover:border-red-200"
-                            }`}
-                          >
-                            {u.disabled ? (
-                              <svg
-                                width="14"
-                                height="14"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="1.8"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                aria-hidden="true"
-                              >
-                                <path d="M5 12l5 5L20 7" />
-                              </svg>
-                            ) : (
-                              <svg
-                                width="14"
-                                height="14"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="1.8"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                aria-hidden="true"
-                              >
-                                <circle cx="12" cy="12" r="10" />
-                                <line x1="4.93" y1="4.93" x2="19.07" y2="19.07" />
-                              </svg>
-                            )}
-                          </button>
-                        </div>
+                        <Link to={`/admin/users/${u.id}`} className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS}`} aria-label={`${display}: эрх ба мэдээлэл`}>
+                          Нээх
+                        </Link>
                       </td>
                     </tr>
                   );
@@ -569,7 +405,7 @@ export default function UsersList() {
                     )}
                   </div>
                   <div className={ADMIN_MOBILE_ROW_CLS}>
-                    <span className={ADMIN_MOBILE_LABEL_CLS}>Бүртгэл</span>
+                    <span className={ADMIN_MOBILE_LABEL_CLS}>И-мэйл, утас</span>
                     <span className={ADMIN_MOBILE_VALUE_CLS}>{u.identifier}</span>
                   </div>
                   <div className={ADMIN_MOBILE_ROW_CLS}>
@@ -581,7 +417,7 @@ export default function UsersList() {
                   <div className={ADMIN_MOBILE_ROW_CLS}>
                     <span className={ADMIN_MOBILE_LABEL_CLS}>Бүртгүүлсэн</span>
                     <span className={`${ADMIN_MOBILE_VALUE_CLS} tabular-nums`}>
-                      {(u.createdAt || "").slice(0, 10) || "—"}
+                      {u.createdAt ? dateText(new Date(u.createdAt)) : "—"}
                     </span>
                   </div>
                   <div className={ADMIN_MOBILE_ROW_CLS}>
@@ -603,7 +439,7 @@ export default function UsersList() {
                             <circle cx="12" cy="12" r="10" />
                             <line x1="4.93" y1="4.93" x2="19.07" y2="19.07" />
                           </svg>
-                          ХЯЗГААРЛАГДСАН
+                          Нэвтрэх хаалттай
                         </span>
                       ) : (
                         "Идэвхтэй"
@@ -611,20 +447,9 @@ export default function UsersList() {
                     </span>
                   </div>
                   <div className={ADMIN_MOBILE_ACTIONS_CLS}>
-                    <button
-                      type="button"
-                      className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS}`}
-                      onClick={() => onToggleRole(u)}
-                    >
-                      {isAdmin ? "Эрх хасах" : "Админ болгох"}
-                    </button>
-                    <button
-                      type="button"
-                      className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS}`}
-                      onClick={() => onToggleDisabled(u)}
-                    >
-                      {u.disabled ? "Идэвхжүүлэх" : "Хязгаарлах"}
-                    </button>
+                    <Link to={`/admin/users/${u.id}`} className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS}`}>
+                      Нээх
+                    </Link>
                   </div>
                 </div>
               );
@@ -661,173 +486,60 @@ function AddUserModal({
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !saving) onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [saving, onClose]);
-
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setErr("И-мэйл хаяг буруу байна.");
+    if (password.length < 6) return setErr("Нууц үг дор хаяж 6 тэмдэгт байна.");
     setSaving(true);
     setErr(null);
     try {
-      await createUser({ email, password, full_name: fullName, role });
+      await createUser({ email: email.trim(), password, full_name: fullName, role });
       onCreated(fullName || email);
     } catch (ex) {
-      setErr((ex as Error).message || "Алдаа гарлаа");
+      setErr(`Нэмж чадсангүй: ${(ex as Error).message || "дахин оролдоно уу."}`);
       setSaving(false);
     }
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[400] flex items-center justify-center px-4 animate-admin-fade-in max-[640px]:px-3 max-[640px]:py-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="add-user-title"
-    >
-      <div
-        onClick={saving ? undefined : onClose}
-        className="absolute inset-0 bg-black/45 backdrop-blur-[3px]"
-        aria-hidden="true"
-      />
-      <div className="relative w-full max-w-[440px] rounded-2xl bg-white shadow-[0_24px_64px_rgba(0,0,0,0.18)] p-6 animate-admin-scale-in max-[640px]:p-4 max-[640px]:max-h-[85vh] max-[640px]:overflow-y-auto max-[640px]:[-webkit-overflow-scrolling:touch] max-[640px]:[padding-bottom:max(1rem,env(safe-area-inset-bottom))]">
-        <div className="flex items-center justify-between mb-5">
-          <h3
-            id="add-user-title"
-            className="m-0 text-[15px] font-semibold tracking-[-0.01em] text-zinc-900"
-          >
-            Шинэ хэрэглэгч нэмэх
-          </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={saving}
-            className="p-1 -m-1 text-zinc-500 hover:text-zinc-900 transition-colors disabled:opacity-50 max-[640px]:inline-flex max-[640px]:h-10 max-[640px]:w-10 max-[640px]:shrink-0 max-[640px]:items-center max-[640px]:justify-center max-[640px]:p-0 max-[640px]:m-0 max-[640px]:-mr-2"
-            aria-label="Хаах"
-          >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
+    <Modal
+      title="Хэрэглэгч нэмэх"
+      width={480}
+      busy={saving}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className={ADMIN_BTN_CLS} onClick={onClose} disabled={saving}>
+            Болих
           </button>
-        </div>
-
-        <form onSubmit={onSubmit} className="flex flex-col gap-3.5">
-          <div className={ADMIN_FIELD_CLS}>
-            <label>И-мэйл *</label>
-            <input
-              type="email"
-              placeholder="И-мэйл хаяг"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              autoFocus
-            />
-          </div>
-          <div className={ADMIN_FIELD_CLS}>
-            <label>Нууц үг * (6+ тэмдэгт)</label>
-            <input
-              type="password"
-              placeholder="••••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              minLength={6}
-            />
-          </div>
-          <div className={ADMIN_FIELD_CLS}>
-            <label>Бүтэн нэр</label>
-            <input
-              type="text"
-              placeholder="Нэр"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-            />
-          </div>
-          <div className={ADMIN_FIELD_CLS}>
-            <label>Эрх</label>
-            <select
-              value={role}
-              onChange={(e) => setRole(e.target.value as UserRole)}
-            >
-              <option value="user">Хэрэглэгч</option>
-              <option value="admin">Админ</option>
-              <option value="scanner">Тасалбар шалгагч</option>
+          <button type="submit" form="add-user" className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_PRIMARY_CLS}`} disabled={saving}>
+            {saving ? "Нэмж байна…" : "Хэрэглэгч нэмэх"}
+          </button>
+        </>
+      }
+    >
+      <form id="add-user" onSubmit={onSubmit} className="flex flex-col gap-5">
+        <TextField label="Нэр" value={fullName} onChange={setFullName} autoComplete="off" />
+        <TextField label="И-мэйл" required type="email" inputMode="email" autoComplete="off" value={email} onChange={setEmail} />
+        <TextField label="Нууц үг" required type="password" autoComplete="new-password" value={password} onChange={setPassword} hint="Дор хаяж 6 тэмдэгт. Энэ хүнд өөрөө дамжуулна." />
+        <Field label="Эрх" hint={ROLE_HINT[role]}>
+          {(a) => (
+            <select {...a} className={INPUT_CLS} value={role} onChange={(e) => setRole(e.target.value as UserRole)}>
+              {(["user", "scanner", "admin"] as UserRole[]).map((r) => (
+                <option key={r} value={r}>
+                  {ROLE_LABEL[r]}
+                </option>
+              ))}
             </select>
-          </div>
-
-          {err && (
-            <div className="py-2.5 px-3.5 rounded-md bg-red-50 border border-red-200 text-red-700 text-[13px] leading-[1.5]">
-              {err}
-            </div>
           )}
-
-          <div className="flex gap-2 justify-end mt-1 max-[640px]:[&>button]:grow">
-            <button
-              type="button"
-              className={ADMIN_BTN_CLS}
-              onClick={onClose}
-              disabled={saving}
-            >
-              Болих
-            </button>
-            <button
-              type="submit"
-              className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_PRIMARY_CLS}`}
-              disabled={saving}
-            >
-              {saving ? "Нэмж байна…" : "Нэмэх"}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        </Field>
+        {err && (
+          <p className="m-0 text-[13.5px] font-medium text-red-700" role="alert">
+            {err}
+          </p>
+        )}
+      </form>
+    </Modal>
   );
 }
 
-function StatCard({
-  label,
-  value,
-  sub,
-  accent,
-}: {
-  label: string;
-  value: string;
-  sub: string;
-  accent?: "active" | "admin" | "disabled";
-}) {
-  const valueColor =
-    accent === "active"
-      ? "text-emerald-700"
-      : accent === "admin"
-        ? "text-violet-700"
-        : accent === "disabled"
-          ? "text-red-600"
-          : "text-zinc-900";
-  return (
-    <div className="bg-white border border-[#ececef] rounded-xl p-4">
-      <span className="text-[12px] text-zinc-500 font-medium">
-        {label}
-      </span>
-      <div
-        className={`text-[22px] font-semibold tracking-[-0.02em] leading-none mt-2 ${valueColor}`}
-      >
-        {value}
-      </div>
-      <div className="text-[11.5px] text-zinc-500 mt-2">{sub}</div>
-    </div>
-  );
-}

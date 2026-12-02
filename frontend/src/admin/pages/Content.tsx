@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Editor } from "@tinymce/tinymce-react";
 import "../lib/tinymce-setup";
 import { getHomeContent, updateHomeContent } from "../../data/store";
@@ -6,800 +6,455 @@ import { api } from "../../lib/api";
 import { useToast } from "../components/Toast";
 import { useConfirm } from "../components/ConfirmDialog";
 import { EmptyState } from "../components/EmptyState";
+import { Disclosure, Field, focusFirstError, ImageField, Modal, PageHeader, TextField } from "../components/Form";
 import { SkeletonCardList } from "../components/Skeleton";
-import type {
-  HomeContent,
-  NewsItem,
-  Partner,
-} from "../../data/store";
+import { dateText } from "../lib/dates";
+import type { HomeContent, NewsItem, Partner } from "../../data/store";
 import {
-  ADMIN_ACTIONS_CLS,
   ADMIN_BADGE_CLS,
   ADMIN_BADGE_FEATURED_CLS,
-  ADMIN_BADGE_PAID_CLS,
   ADMIN_BTN_CLS,
   ADMIN_BTN_DANGER_CLS,
   ADMIN_BTN_PRIMARY_CLS,
   ADMIN_BTN_SM_CLS,
-  ADMIN_CARD_CLS,
-  ADMIN_FIELD_CLS,
-  ADMIN_FORM_ROW_CLS,
-  ADMIN_IMAGE_PREVIEW_CLS,
-  ADMIN_PAGE_HEADER_CLS,
   ADMIN_TABS_CLS,
 } from "../_adminStyles";
 
-type SectionKey = "news" | "partners";
+type Tab = "news" | "partners";
+type Editing = { tab: "news"; item: NewsItem; isNew: boolean } | { tab: "partners"; item: Partner; isNew: boolean };
 
-const TABS: { key: SectionKey; label: string }[] = [
-  { key: "news", label: "Мэдээ" },
-  { key: "partners", label: "Хамтрагч" },
-];
+const randomId = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 9)}`;
 
-const NEW_ITEM: {
-  news: () => NewsItem;
-  partners: () => Partner;
-} = {
-  news: () => ({
-    id: "news-" + Math.random().toString(36).slice(2, 7),
-    label: "Шинэ",
-    title: "",
-    body: "",
-    image: "",
-    featured: false,
-    blocks: [],
-    createdAt: new Date().toISOString(),
-    sortOrder: 0,
-    labelEn: "",
-    titleEn: "",
-    bodyEn: "",
-  }),
-  partners: () => ({
-    id: "partner-" + Math.random().toString(36).slice(2, 7),
-    image: "",
-    alt: "Партнёр байгууллага",
-    href: "",
-  }),
-};
+const newNews = (): NewsItem => ({
+  id: randomId("news"),
+  label: "Мэдээ",
+  title: "",
+  body: "",
+  image: "",
+  featured: false,
+  blocks: [],
+  createdAt: new Date().toISOString(),
+  sortOrder: 0,
+  labelEn: "",
+  titleEn: "",
+  bodyEn: "",
+});
+
+const newPartner = (): Partner => ({ id: randomId("partner"), image: "", alt: "", href: "" });
 
 export default function Content() {
   const toast = useToast();
   const confirm = useConfirm();
-  const [tab, setTab] = useState<SectionKey>("news");
+  const [tab, setTab] = useState<Tab>("news");
   const [content, setContent] = useState<HomeContent | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [editing, setEditing] = useState<Editing | null>(null);
   const [busy, setBusy] = useState(false);
-  const [savedAt, setSavedAt] = useState(0);
-  const [editingNewsId, setEditingNewsId] = useState<string | null>(null);
-  const [draftNewsIds, setDraftNewsIds] = useState<Set<string>>(new Set());
+
+  const load = async () => {
+    setFailed(false);
+    // Saving replaces the whole list, so never edit on top of a failed load:
+    // an empty fallback would wipe what is stored.
+    const probe = await api.getHomeContent(true);
+    const next = probe.ok ? await getHomeContent(true) : null;
+    if (!probe.ok || !next || next.news.length !== probe.data.news.length) {
+      setContent(null);
+      return setFailed(true);
+    }
+    setContent(next);
+  };
 
   useEffect(() => {
-    getHomeContent().then(setContent);
+    void load();
   }, []);
 
-  if (!content) {
-    return (
-      <>
-        <div className={ADMIN_PAGE_HEADER_CLS}>
-          <div>
-            <h2>Контент засварлагч</h2>
-            <p>Нүүр хуудсанд харагдах мэдээ, хамтрагчийн картууд.</p>
-          </div>
-        </div>
-        <SkeletonCardList rows={4} />
-      </>
-    );
-  }
-
-  const section = content[tab] || [];
-
-  const updateSectionNews = (next: NewsItem[]) =>
-    setContent({ ...content, news: next });
-  const updateSectionPartners = (next: Partner[]) =>
-    setContent({ ...content, partners: next });
-
-  const removeItem = async (id: string) => {
-    if (tab === "news") {
-      const target = content.news.find((it) => it.id === id);
-      const title = target?.title?.trim() || "Гарчиггүй мэдээ";
-      const ok = await confirm({
-        title: "Мэдээг устгах уу?",
-        message: (
-          <>
-            <strong className="font-semibold text-zinc-900">«{title}»</strong>{" "}
-            устгагдана. Энэ үйлдлийг буцаах боломжгүй.
-          </>
-        ),
-        confirmLabel: "Устгах",
-        cancelLabel: "Болих",
-        variant: "danger",
-      });
-      if (!ok) return;
-      const prev = content;
-      const next = content.news.filter((it) => it.id !== id);
-      updateSectionNews(next);
-      try {
-        await updateHomeContent({ news: next });
-        setSavedAt(Date.now());
-        toast.success("Мэдээ устгагдлаа.");
-      } catch (e) {
-        setContent(prev);
-        toast.error((e as Error).message || "Устгах боломжгүй.");
-      }
-    } else if (tab === "partners") {
-      const target = content.partners.find((it) => it.id === id);
-      const label = target?.alt?.trim() || "Хамтрагч";
-      const ok = await confirm({
-        title: "Хамтрагчийг устгах уу?",
-        message: (
-          <>
-            <strong className="font-semibold text-zinc-900">«{label}»</strong>{" "}
-            устгагдана. Энэ үйлдлийг буцаах боломжгүй.
-          </>
-        ),
-        confirmLabel: "Устгах",
-        cancelLabel: "Болих",
-        variant: "danger",
-      });
-      if (!ok) return;
-      const prev = content;
-      const next = content.partners.filter((it) => it.id !== id);
-      updateSectionPartners(next);
-      try {
-        await updateHomeContent({ partners: next });
-        setSavedAt(Date.now());
-        toast.success("Хамтрагч устгагдлаа.");
-      } catch (e) {
-        setContent(prev);
-        toast.error((e as Error).message || "Устгах боломжгүй.");
-      }
-    }
-  };
-
-  const updateNews = (id: string, patch: Partial<NewsItem>) =>
-    updateSectionNews(
-      content.news.map((it) => (it.id === id ? { ...it, ...patch } : it)),
-    );
-  const updatePartner = (id: string, patch: Partial<Partner>) =>
-    updateSectionPartners(
-      content.partners.map((it) => (it.id === id ? { ...it, ...patch } : it)),
-    );
-
-  const setNewsFeatured = async (id: string) => {
-    const next = content.news.map((it) => ({
-      ...it,
-      featured: it.id === id,
-    }));
-    updateSectionNews(next);
-    try {
-      await updateHomeContent({ news: next });
-      setSavedAt(Date.now());
-      toast.success("Онцлох мэдээ шинэчлэгдлээ.");
-    } catch (e) {
-      updateSectionNews(content.news);
-      toast.error((e as Error).message || "Хадгалах боломжгүй.");
-    }
-  };
-
-  const addItem = () => {
-    if (tab === "news") {
-      const next = NEW_ITEM.news();
-      updateSectionNews([...content.news, next]);
-      setEditingNewsId(next.id);
-      setDraftNewsIds((prev) => {
-        const n = new Set(prev);
-        n.add(next.id);
-        return n;
-      });
-    } else if (tab === "partners")
-      updateSectionPartners([...content.partners, NEW_ITEM.partners()]);
-  };
-
-  const clearDraftId = (id: string) => {
-    setDraftNewsIds((prev) => {
-      if (!prev.has(id)) return prev;
-      const n = new Set(prev);
-      n.delete(id);
-      return n;
-    });
-  };
-
-  const onSave = async () => {
+  const save = async (next: Partial<Pick<HomeContent, "news" | "partners">>, done: string) => {
+    if (!content) return false;
     setBusy(true);
     try {
-      await updateHomeContent({ [tab]: content[tab] });
-      setSavedAt(Date.now());
-      toast.success("Контент хадгалагдлаа.");
+      await updateHomeContent(next);
+      toast.success(done);
+      // Row ids change on save, so always continue from what is stored.
+      await load();
+      return true;
     } catch (e) {
-      toast.error((e as Error).message || "Хадгалах боломжгүй.");
+      toast.error(`Хадгалж чадсангүй: ${(e as Error).message || "дахин оролдоно уу."}`);
+      return false;
     } finally {
       setBusy(false);
     }
   };
 
+  const saveNews = async (item: NewsItem, isNew: boolean) => {
+    if (!content) return;
+    const news = isNew ? [...content.news, item] : content.news.map((n) => (n.id === item.id ? item : n));
+    if (await save({ news }, isNew ? "Мэдээ нэмэгдлээ." : "Мэдээ хадгалагдлаа.")) setEditing(null);
+  };
+
+  const savePartner = async (item: Partner, isNew: boolean) => {
+    if (!content) return;
+    const partners = isNew ? [...content.partners, item] : content.partners.map((p) => (p.id === item.id ? item : p));
+    if (await save({ partners }, isNew ? "Хамтрагч нэмэгдлээ." : "Хамтрагч хадгалагдлаа.")) setEditing(null);
+  };
+
+  const removeNews = async (item: NewsItem) => {
+    if (!content) return;
+    const ok = await confirm({
+      title: "Мэдээг устгах уу?",
+      message: `«${item.title || "Гарчиггүй мэдээ"}» сайтаас устна. Буцаах боломжгүй.`,
+      confirmLabel: "Мэдээг устгах",
+      cancelLabel: "Болих",
+      variant: "danger",
+    });
+    if (ok && (await save({ news: content.news.filter((n) => n.id !== item.id) }, "Мэдээ устлаа."))) setEditing(null);
+  };
+
+  const removePartner = async (item: Partner) => {
+    if (!content) return;
+    const ok = await confirm({
+      title: "Хамтрагчийг устгах уу?",
+      message: `«${item.alt || "Нэргүй хамтрагч"}» нүүр хуудаснаас устна. Буцаах боломжгүй.`,
+      confirmLabel: "Хамтрагчийг устгах",
+      cancelLabel: "Болих",
+      variant: "danger",
+    });
+    if (ok && (await save({ partners: content.partners.filter((p) => p.id !== item.id) }, "Хамтрагч устлаа.")))
+      setEditing(null);
+  };
+
+  const feature = (item: NewsItem) =>
+    content &&
+    save(
+      { news: content.news.map((n) => ({ ...n, featured: n.id === item.id })) },
+      "Нүүр хуудасны онцлох мэдээ солигдлоо.",
+    );
+
+  const add = () =>
+    setEditing(
+      tab === "news"
+        ? { tab: "news", item: newNews(), isNew: true }
+        : { tab: "partners", item: newPartner(), isNew: true },
+    );
+  const addLabel = tab === "news" ? "Мэдээ нэмэх" : "Хамтрагч нэмэх";
+
   return (
     <>
-      <div className={ADMIN_PAGE_HEADER_CLS}>
-        <div>
-          <h2>Контент засварлагч</h2>
-          <p>
-            Нүүр хуудсанд харагдах мэдээ, хамтрагчийн картууд.
-          </p>
-        </div>
-        <div
-          className={`${ADMIN_ACTIONS_CLS} max-[640px]:flex max-[640px]:w-full max-[640px]:[&>button]:grow`}
-        >
-          {savedAt > 0 && Date.now() - savedAt < 4000 && (
-            <span
-              className={`${ADMIN_BADGE_CLS} ${ADMIN_BADGE_PAID_CLS}`}
-              style={{ alignSelf: "center" }}
-            >
-              Хадгалагдсан
-            </span>
-          )}
-          <button type="button" className={ADMIN_BTN_CLS} onClick={addItem}>
-            + Шинэ мөр
+      <PageHeader title="Мэдээ ба хамтрагч" lead="Сайтын нүүр хуудсанд харагдах мэдээ, хамтрагч байгууллагууд.">
+        {content && (
+          <button type="button" className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_PRIMARY_CLS}`} onClick={add} disabled={busy}>
+            {addLabel}
           </button>
-          <button
-            type="button"
-            className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_PRIMARY_CLS}`}
-            onClick={onSave}
-            disabled={busy}
-          >
-            {busy ? "Хадгалж байна…" : "Хадгалах"}
-          </button>
-        </div>
-      </div>
+        )}
+      </PageHeader>
 
-      <div className={ADMIN_TABS_CLS}>
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            className={tab === t.key ? "is-active" : undefined}
-            onClick={() => setTab(t.key)}
-          >
-            {t.label}{" "}
-            <span style={{ color: "#64748b", marginLeft: 4 }}>
-              {(content[t.key] as unknown[])?.length ?? 0}
-            </span>
-          </button>
-        ))}
-      </div>
-
-      {section.length === 0 ? (
+      {failed ? (
         <EmptyState
-          title="Мөр алга"
-          description="«+ Шинэ мөр» товчоор шинээр нэмнэ үү."
+          variant="error"
+          title="Ачаалж чадсангүй"
+          description="Интернэт холболтоо шалгаад дахин оролдоно уу."
           action={
-            <button
-              type="button"
-              className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_PRIMARY_CLS}`}
-              onClick={addItem}
-            >
-              + Шинэ мөр
+            <button type="button" className={ADMIN_BTN_CLS} onClick={() => void load()}>
+              Дахин ачаалах
             </button>
           }
         />
+      ) : !content ? (
+        <SkeletonCardList rows={5} />
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {tab === "news" &&
-            // Stored oldest → newest (that order is sort_order); shown newest first.
-            [...content.news].reverse().map((it) => (
-              <NewsListItem
-                key={it.id}
-                item={it}
-                onEdit={() => setEditingNewsId(it.id)}
-                onRemove={() => removeItem(it.id)}
-                onFeature={() => setNewsFeatured(it.id)}
-              />
-            ))}
-          {tab === "partners" &&
-            content.partners.map((it) => (
-              <div key={it.id} className={ADMIN_CARD_CLS}>
-                <PartnerRow
-                  item={it}
-                  onChange={(p) => updatePartner(it.id, p)}
-                  onRemove={() => removeItem(it.id)}
-                />
-              </div>
-            ))}
-        </div>
+        <>
+          <div className={ADMIN_TABS_CLS}>
+            <button type="button" className={tab === "news" ? "is-active" : undefined} onClick={() => setTab("news")}>
+              Мэдээ ({content.news.length})
+            </button>
+            <button type="button" className={tab === "partners" ? "is-active" : undefined} onClick={() => setTab("partners")}>
+              Хамтрагч ({content.partners.length})
+            </button>
+          </div>
+
+          {content[tab].length === 0 ? (
+            <EmptyState
+              title={tab === "news" ? "Мэдээ алга" : "Хамтрагч алга"}
+              description={tab === "news" ? "Эхний мэдээгээ нэмээрэй." : "Эхний хамтрагчаа нэмээрэй."}
+              action={
+                <button type="button" className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_PRIMARY_CLS}`} onClick={add}>
+                  {addLabel}
+                </button>
+              }
+            />
+          ) : (
+            <ul className="m-0 list-none overflow-hidden rounded-xl border border-[#e6e8ee] bg-white p-0">
+              {tab === "news"
+                ? // Stored oldest first; shown newest first.
+                  [...content.news].reverse().map((n) => (
+                    <Row
+                      key={n.id}
+                      image={n.image}
+                      title={n.title || "Гарчиггүй мэдээ"}
+                      meta={[n.label, n.createdAt && dateText(new Date(n.createdAt))].filter(Boolean).join(", ")}
+                      badge={n.featured ? <span className={`${ADMIN_BADGE_CLS} ${ADMIN_BADGE_FEATURED_CLS}`}>Онцлох</span> : null}
+                    >
+                      {!n.featured && (
+                        <button type="button" className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS}`} disabled={busy} onClick={() => void feature(n)} title="Нүүр хуудасны хамгийн том мэдээ болгох">
+                          Онцлох болгох
+                        </button>
+                      )}
+                      <button type="button" className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS}`} disabled={busy} onClick={() => setEditing({ tab: "news", item: n, isNew: false })} aria-label={`«${n.title}» мэдээг засах`}>
+                        Засах
+                      </button>
+                      <button type="button" className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS} ${ADMIN_BTN_DANGER_CLS}`} disabled={busy} onClick={() => void removeNews(n)} aria-label={`«${n.title}» мэдээг устгах`}>
+                        Устгах
+                      </button>
+                    </Row>
+                  ))
+                : content.partners.map((p) => (
+                    <Row key={p.id} image={p.image} contain title={p.alt || "Нэргүй хамтрагч"} meta={p.href || "Веб хаяггүй"}>
+                      <button type="button" className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS}`} disabled={busy} onClick={() => setEditing({ tab: "partners", item: p, isNew: false })} aria-label={`«${p.alt}» хамтрагчийг засах`}>
+                        Засах
+                      </button>
+                      <button type="button" className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS} ${ADMIN_BTN_DANGER_CLS}`} disabled={busy} onClick={() => void removePartner(p)} aria-label={`«${p.alt}» хамтрагчийг устгах`}>
+                        Устгах
+                      </button>
+                    </Row>
+                  ))}
+            </ul>
+          )}
+        </>
       )}
 
-      {editingNewsId &&
-        (() => {
-          const editing = content.news.find((n) => n.id === editingNewsId);
-          if (!editing) return null;
-          return (
-            <NewsEditModal
-              item={editing}
-              busy={busy}
-              onChange={(p) => updateNews(editing.id, p)}
-              onRemove={() => {
-                clearDraftId(editing.id);
-                removeItem(editing.id);
-                setEditingNewsId(null);
-              }}
-              onSave={async (latest) => {
-                const next = content.news.map((n) =>
-                  n.id === latest.id ? latest : n,
-                );
-                setBusy(true);
-                try {
-                  await updateHomeContent({ news: next });
-                  setContent({ ...content, news: next });
-                  setSavedAt(Date.now());
-                  toast.success("Мэдээ хадгалагдлаа.");
-                  clearDraftId(latest.id);
-                  setEditingNewsId(null);
-                } catch (e) {
-                  toast.error(
-                    (e as Error).message || "Хадгалах боломжгүй.",
-                  );
-                } finally {
-                  setBusy(false);
-                }
-              }}
-              onClose={() => {
-                if (draftNewsIds.has(editing.id)) {
-                  updateSectionNews(
-                    content.news.filter((n) => n.id !== editing.id),
-                  );
-                  clearDraftId(editing.id);
-                }
-                setEditingNewsId(null);
-              }}
-            />
-          );
-        })()}
+      {editing?.tab === "news" && (
+        <NewsDialog
+          key={editing.item.id}
+          item={editing.item}
+          isNew={editing.isNew}
+          busy={busy}
+          onSave={saveNews}
+          onClose={() => setEditing(null)}
+        />
+      )}
+      {editing?.tab === "partners" && (
+        <PartnerDialog
+          key={editing.item.id}
+          item={editing.item}
+          isNew={editing.isNew}
+          busy={busy}
+          onSave={savePartner}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </>
   );
 }
 
-function NewsListItem({
-  item,
-  onEdit,
-  onRemove,
-  onFeature,
+function Row({
+  image,
+  contain,
+  title,
+  meta,
+  badge,
+  children,
 }: {
-  item: NewsItem;
-  onEdit: () => void;
-  onRemove: () => void;
-  onFeature: () => void;
+  image?: string;
+  contain?: boolean;
+  title: string;
+  meta?: string;
+  badge?: ReactNode;
+  children: ReactNode;
 }) {
   return (
-    <div className="flex items-center gap-4 p-3 pr-4 bg-white border border-[#ececef] rounded-xl hover:border-zinc-300 transition-colors max-[640px]:flex-wrap max-[640px]:gap-3 max-[640px]:p-3.5">
-      <div className="w-16 h-12 rounded-md bg-zinc-100 grid place-items-center text-zinc-400 overflow-hidden flex-shrink-0">
-        {item.image ? (
-          <img
-            src={item.image}
-            alt=""
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <rect x="3" y="3" width="18" height="18" rx="2" />
-            <circle cx="9" cy="9" r="2" />
-            <path d="M21 15l-5-5L5 21" />
-          </svg>
-        )}
-      </div>
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2 mb-0.5">
-          {item.label && (
-            <span className="text-[10.5px] font-bold tracking-[0.08em] uppercase text-zinc-500">
-              {item.label}
-            </span>
-          )}
-          {item.featured && (
-            <span className={`${ADMIN_BADGE_CLS} ${ADMIN_BADGE_FEATURED_CLS}`}>
-              Онцлох
-            </span>
-          )}
+    <li className="flex items-center gap-4 border-b border-[#eceef3] px-5 py-3.5 last:border-b-0 max-[760px]:flex-wrap max-[760px]:px-4">
+      {image ? (
+        <img src={image} alt="" loading="lazy" className={`h-12 w-[72px] shrink-0 rounded-md border border-[#eceef3] bg-[#f6f7fa] ${contain ? "object-contain" : "object-cover"}`} />
+      ) : (
+        <span className="grid h-12 w-[72px] shrink-0 place-items-center rounded-md bg-[#f1f3f8] text-[11.5px] text-zinc-600">Зураггүй</span>
+      )}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <span className="truncate text-[14.5px] font-medium text-zinc-900">{title}</span>
+          {badge}
         </div>
-        <div className="text-[14px] font-semibold text-zinc-900 truncate">
-          {item.title || "(Гарчиггүй мэдээ)"}
-        </div>
+        {meta && <div className="mt-0.5 truncate text-[13px] text-zinc-600">{meta}</div>}
       </div>
-      <div className="flex items-center gap-2 flex-shrink-0 max-[640px]:w-full max-[640px]:flex-wrap max-[640px]:pt-3 max-[640px]:border-t max-[640px]:border-[#f4f4f5] max-[640px]:[&>button]:grow max-[640px]:[&>button]:justify-center">
-        <button
-          type="button"
-          onClick={onFeature}
-          disabled={!!item.featured}
-          aria-pressed={!!item.featured}
-          title={
-            item.featured
-              ? "Энэ мэдээ нүүр хуудсанд онцлох болгож харагдаж байна"
-              : "Энэ мэдээг нүүр хуудсанд онцлох болгох"
-          }
-          className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS} ${
-            item.featured
-              ? "!bg-amber-50 !text-amber-700 !border-amber-200 !cursor-default"
-              : ""
-          } inline-flex items-center gap-1.5 [&_svg]:w-3.5 [&_svg]:h-3.5`}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            fill={item.featured ? "currentColor" : "none"}
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <polygon points="12 2 15.1 8.6 22 9.5 17 14.4 18.2 21.3 12 18 5.8 21.3 7 14.4 2 9.5 8.9 8.6 12 2" />
-          </svg>
-          {item.featured ? "Онцолсон" : "Онцлох"}
-        </button>
-        <button
-          type="button"
-          className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS}`}
-          onClick={onEdit}
-        >
-          Засах
-        </button>
-        <button
-          type="button"
-          className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS} ${ADMIN_BTN_DANGER_CLS}`}
-          onClick={onRemove}
-        >
-          Устгах
-        </button>
-      </div>
-    </div>
+      <div className="flex shrink-0 flex-wrap items-center gap-2 max-[760px]:w-full max-[760px]:[&>*]:grow">{children}</div>
+    </li>
   );
 }
 
-function NewsEditModal({
+function useDiscardGuard(dirty: boolean, onClose: () => void) {
+  const confirm = useConfirm();
+  return async () => {
+    if (dirty) {
+      const ok = await confirm({
+        title: "Хадгалахгүй хаах уу?",
+        message: "Таны хийсэн өөрчлөлт алга болно.",
+        confirmLabel: "Хадгалахгүй хаах",
+        cancelLabel: "Үргэлжлүүлж засах",
+        variant: "warning",
+      });
+      if (!ok) return;
+    }
+    onClose();
+  };
+}
+
+function NewsDialog({
   item,
+  isNew,
   busy,
-  onChange,
-  onRemove,
   onSave,
   onClose,
 }: {
   item: NewsItem;
+  isNew: boolean;
   busy: boolean;
-  onChange: (p: Partial<NewsItem>) => void;
-  onRemove: () => void;
-  onSave: (item: NewsItem) => Promise<void> | void;
+  onSave: (item: NewsItem, isNew: boolean) => Promise<void>;
   onClose: () => void;
 }) {
-  const [draft, setDraft] = useState<NewsItem>(item);
-
-  useEffect(() => {
-    setDraft(item);
-  }, [item.id]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy) onClose();
-    };
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = prev;
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [onClose, busy]);
-
+  const [draft, setDraft] = useState(item);
+  const [dirty, setDirty] = useState(false);
+  const [titleError, setTitleError] = useState("");
+  const close = useDiscardGuard(dirty, onClose);
   const patch = (p: Partial<NewsItem>) => {
     setDraft((d) => ({ ...d, ...p }));
-    onChange(p);
+    setDirty(true);
   };
+  const hasEnglish = !!(item.titleEn || item.bodyEn || item.labelEn);
 
-  return (
-    <div
-      className="fixed inset-0 z-[300] grid place-items-center px-4 py-6 bg-[rgba(15,23,42,0.55)] backdrop-blur-sm max-[640px]:px-3 max-[640px]:py-3 max-[640px]:[padding-bottom:max(0.75rem,env(safe-area-inset-bottom))]"
-      onClick={() => !busy && onClose()}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Мэдээ засварлах"
-    >
-      <div
-        className="relative w-full max-w-[920px] max-h-[92vh] bg-white rounded-2xl shadow-[0_30px_80px_rgba(0,0,0,0.25)] overflow-hidden flex flex-col max-[640px]:max-h-full"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-start justify-between gap-3 p-6 pb-4 border-b border-[#ececef] max-[640px]:p-4 max-[640px]:pb-3">
-          <div className="min-w-0">
-            <h3 className="m-0 text-[16px] font-semibold text-zinc-900 tracking-[-0.01em] truncate">
-              {draft.title || "Шинэ мэдээ"}
-            </h3>
-            <p className="m-0 mt-0.5 text-[12.5px] text-zinc-500">
-              Засвараа дуусгаад "Хадгалах" товчийг дарна уу.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Хаах"
-            disabled={busy}
-            className="grid place-items-center w-8 h-8 rounded-full text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 transition-colors flex-shrink-0 disabled:opacity-50 max-[640px]:w-10 max-[640px]:h-10 max-[640px]:-mr-1 max-[640px]:-mt-1"
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-6 max-[640px]:p-4 max-[640px]:[-webkit-overflow-scrolling:touch]">
-          <NewsRow item={draft} onChange={patch} onRemove={onRemove} />
-        </div>
-
-        <div className="flex items-center justify-end gap-2 px-6 py-3.5 border-t border-[#ececef] bg-[#fafafa] max-[640px]:px-4 max-[640px]:py-3 max-[640px]:[&>button]:grow">
-          <button
-            type="button"
-            className={ADMIN_BTN_CLS}
-            onClick={onClose}
-            disabled={busy}
-          >
-            Болих
-          </button>
-          <button
-            type="button"
-            className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_PRIMARY_CLS}`}
-            onClick={() => onSave(draft)}
-            disabled={busy}
-          >
-            {busy ? "Хадгалж байна…" : "Хадгалах"}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function RowHeader({
-  children,
-  onRemove,
-}: {
-  children: ReactNode;
-  onRemove: () => void;
-}) {
-  return (
-    <div
-      style={{
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "center",
-        marginBottom: 10,
-      }}
-    >
-      <strong
-        style={{ fontSize: 13 }}
-        className="max-[640px]:min-w-0 max-[640px]:truncate"
-      >
-        {children}
-      </strong>
-      <button
-        type="button"
-        className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS} ${ADMIN_BTN_DANGER_CLS} max-[640px]:shrink-0`}
-        onClick={onRemove}
-      >
-        Устгах
-      </button>
-    </div>
-  );
-}
-
-function NewsRow({
-  item,
-  onChange,
-  onRemove,
-}: {
-  item: NewsItem;
-  onChange: (p: Partial<NewsItem>) => void;
-  onRemove: () => void;
-}) {
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState("");
-
-  const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    setError("");
-    setUploading(true);
-    const res = await api.admin.uploadImage(file);
-    setUploading(false);
-    if (!res.ok) {
-      setError(`Ачаалах боломжгүй: ${res.error}`);
+  const submit = () => {
+    if (!draft.title.trim()) {
+      setTitleError("Гарчиг оруулна уу.");
+      focusFirstError();
       return;
     }
-    onChange({ image: res.data.url });
+    void onSave({ ...draft, title: draft.title.trim() }, isNew);
   };
 
   return (
-    <>
-      <RowHeader onRemove={onRemove}>{item.title || "Шинэ мэдээ"}</RowHeader>
-      <div className={ADMIN_FORM_ROW_CLS}>
-        <div className={ADMIN_FIELD_CLS}>
-          <label>Шошго</label>
-          <input
-            value={item.label || ""}
-            onChange={(e) => onChange({ label: e.target.value })}
-          />
-        </div>
-        <div className={ADMIN_FIELD_CLS}>
-          <label>Зургийн URL</label>
-          <input
-            value={item.image || ""}
-            onChange={(e) => onChange({ image: e.target.value })}
-            placeholder="Зургийн URL"
-          />
-        </div>
-      </div>
-      <div className={ADMIN_FIELD_CLS}>
-        <label>Зураг</label>
-        <input
-          ref={fileRef}
-          type="file"
-          accept="image/jpeg,image/png,image/webp,image/gif"
-          onChange={onFile}
-          style={{ display: "none" }}
-        />
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button
-            type="button"
-            className={ADMIN_BTN_CLS}
-            onClick={() => fileRef.current?.click()}
-            disabled={uploading}
-          >
-            {uploading ? "Ачаалж байна…" : "Зураг оруулах"}
+    <Modal
+      title={isNew ? "Мэдээ нэмэх" : "Мэдээ засах"}
+      width={920}
+      busy={busy}
+      onClose={() => void close()}
+      footer={
+        <>
+          <button type="button" className={ADMIN_BTN_CLS} onClick={() => void close()} disabled={busy}>
+            Болих
           </button>
-          {item.image && (
-            <button
-              type="button"
-              className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_DANGER_CLS}`}
-              onClick={() => onChange({ image: "" })}
-              disabled={uploading}
-            >
-              Зураг арилгах
-            </button>
-          )}
-        </div>
-        {error && (
-          <div style={{ fontSize: 12, color: "#dc2626", marginTop: 6 }}>
-            {error}
-          </div>
-        )}
-        <div style={{ fontSize: 12, color: "#64748b", marginTop: 6 }}>
-          JPG / PNG / WEBP / GIF, дээд тал нь 5 MB.
-        </div>
-        {item.image && (
-          <div
-            className={ADMIN_IMAGE_PREVIEW_CLS}
-            style={{
-              aspectRatio: "4 / 3",
-              backgroundImage: `url('${item.image}')`,
-            }}
-          />
-        )}
-      </div>
-      <div className={ADMIN_FIELD_CLS}>
-        <label>Гарчиг</label>
-        <input
-          value={item.title || ""}
-          onChange={(e) => onChange({ title: e.target.value })}
-        />
-      </div>
-      <div className={ADMIN_FIELD_CLS}>
-        <label>Мэдээний агуулга</label>
-        <TinyEditor
-          value={item.body || ""}
-          onChange={(html) => onChange({ body: html, blocks: [] })}
-        />
-      </div>
-
-      <EnglishSection item={item} onChange={onChange} />
-    </>
+          <button type="button" className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_PRIMARY_CLS}`} onClick={submit} disabled={busy}>
+            {busy ? "Хадгалж байна…" : isNew ? "Мэдээг нийтлэх" : "Өөрчлөлтийг хадгалах"}
+          </button>
+        </>
+      }
+    >
+      <TextField
+        label="Гарчиг"
+        required
+        value={draft.title}
+        onChange={(title) => {
+          setTitleError("");
+          patch({ title });
+        }}
+        error={titleError}
+      />
+      <TextField label="Ангилал" value={draft.label} onChange={(label) => patch({ label })} hint="Гарчгийн дээр жижгээр харагдана. Жишээ: Мэдээ, Спорт." />
+      <ImageField label="Зураг" value={draft.image} onChange={(image) => patch({ image })} maxWidth={360} ratio="4 / 3" disabled={busy} />
+      <Field label="Агуулга">{() => <TinyEditor value={draft.body || ""} onChange={(body) => patch({ body, blocks: [] })} initial={item.body || ""} />}</Field>
+      <Disclosure title="Англи орчуулга" note={hasEnglish ? "бөглөсөн" : "заавал биш"} defaultOpen={hasEnglish}>
+        <TextField label="Гарчиг, англиар" value={draft.titleEn || ""} onChange={(titleEn) => patch({ titleEn })} />
+        <TextField label="Ангилал, англиар" value={draft.labelEn || ""} onChange={(labelEn) => patch({ labelEn })} />
+        <Field label="Агуулга, англиар">
+          {() => <TinyEditor value={draft.bodyEn || ""} onChange={(bodyEn) => patch({ bodyEn })} initial={item.bodyEn || ""} />}
+        </Field>
+      </Disclosure>
+    </Modal>
   );
 }
 
-function EnglishSection({
+function PartnerDialog({
   item,
-  onChange,
+  isNew,
+  busy,
+  onSave,
+  onClose,
 }: {
-  item: NewsItem;
-  onChange: (p: Partial<NewsItem>) => void;
+  item: Partner;
+  isNew: boolean;
+  busy: boolean;
+  onSave: (item: Partner, isNew: boolean) => Promise<void>;
+  onClose: () => void;
 }) {
-  const hasAny = !!(item.titleEn || item.bodyEn || item.labelEn);
-  const [open, setOpen] = useState(hasAny);
+  const [draft, setDraft] = useState(item);
+  const [dirty, setDirty] = useState(false);
+  const [errors, setErrors] = useState<{ alt?: string; image?: string; href?: string }>({});
+  const close = useDiscardGuard(dirty, onClose);
+  const patch = (p: Partial<Partner>) => {
+    setDraft((d) => ({ ...d, ...p }));
+    setErrors({});
+    setDirty(true);
+  };
+
+  const submit = () => {
+    const href = (draft.href ?? "").trim();
+    const found: typeof errors = {};
+    if (!draft.alt.trim()) found.alt = "Байгууллагын нэрийг оруулна уу.";
+    if (!draft.image) found.image = "Лого оруулна уу.";
+    if (href && !/^https?:\/\//i.test(href)) found.href = "Хаяг https:// гэж эхлэх ёстой.";
+    setErrors(found);
+    if (Object.keys(found).length > 0) return focusFirstError();
+    void onSave({ ...draft, alt: draft.alt.trim(), href }, isNew);
+  };
+
   return (
-    <div style={{ marginTop: 8, paddingTop: 16, borderTop: "1px solid #ececef" }}>
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="inline-flex items-center gap-1.5 bg-transparent border-0 p-0 cursor-pointer text-zinc-600 hover:text-zinc-900 text-[12.5px] font-medium transition-colors"
-      >
-        <svg
-          width="12"
-          height="12"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.4"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="transition-transform text-zinc-400"
-          style={{ transform: open ? "rotate(90deg)" : "rotate(0deg)" }}
-          aria-hidden="true"
-        >
-          <polyline points="9 18 15 12 9 6" />
-        </svg>
-        Англи орчуулга
-        {hasAny && !open && (
-          <span className="text-[11px] text-zinc-400">· бөглөсөн</span>
+    <Modal
+      title={isNew ? "Хамтрагч нэмэх" : "Хамтрагч засах"}
+      width={560}
+      busy={busy}
+      onClose={() => void close()}
+      footer={
+        <>
+          <button type="button" className={ADMIN_BTN_CLS} onClick={() => void close()} disabled={busy}>
+            Болих
+          </button>
+          <button type="button" className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_PRIMARY_CLS}`} onClick={submit} disabled={busy}>
+            {busy ? "Хадгалж байна…" : isNew ? "Хамтрагч нэмэх" : "Өөрчлөлтийг хадгалах"}
+          </button>
+        </>
+      }
+    >
+      <TextField label="Байгууллагын нэр" required value={draft.alt} onChange={(alt) => patch({ alt })} error={errors.alt} />
+      <div>
+        <ImageField label="Лого" value={draft.image} onChange={(image) => patch({ image })} ratio="3 / 1" fit="contain" disabled={busy} />
+        {errors.image && (
+          <p data-field-error="" role="alert" className="m-0 mt-1.5 text-[12.5px] font-medium text-red-700">
+            {errors.image}
+          </p>
         )}
-      </button>
-      {open && (
-        <div className="mt-3 flex flex-col gap-4">
-          <div className={ADMIN_FORM_ROW_CLS}>
-            <div className={ADMIN_FIELD_CLS}>
-              <label>Шошго (EN)</label>
-              <input
-                value={item.labelEn || ""}
-                onChange={(e) => onChange({ labelEn: e.target.value })}
-                placeholder="Label"
-              />
-            </div>
-            <div className={ADMIN_FIELD_CLS}>
-              <label>Гарчиг (EN)</label>
-              <input
-                value={item.titleEn || ""}
-                onChange={(e) => onChange({ titleEn: e.target.value })}
-                placeholder="Title"
-              />
-            </div>
-          </div>
-          <div className={ADMIN_FIELD_CLS}>
-            <label>Мэдээний агуулга (EN)</label>
-            <TinyEditor
-              value={item.bodyEn || ""}
-              onChange={(html) => onChange({ bodyEn: html })}
-            />
-          </div>
-        </div>
-      )}
-    </div>
+      </div>
+      <TextField
+        label="Веб хаяг"
+        inputMode="url"
+        value={draft.href ?? ""}
+        onChange={(href) => patch({ href })}
+        error={errors.href}
+        placeholder="https://…"
+        hint="Лого дээр дарахад нээгдэнэ. Хоосон байж болно."
+      />
+    </Modal>
   );
 }
 
-function TinyEditor({
-  value,
-  onChange,
-}: {
-  value: string;
-  onChange: (html: string) => void;
-}) {
+function TinyEditor({ value, initial, onChange }: { value: string; initial: string; onChange: (html: string) => void }) {
   return (
     <Editor
       licenseKey="gpl"
       value={value}
-      onEditorChange={(html) => onChange(html)}
+      // The editor reports its own clean-up of the loaded text as a change;
+      // only the admin's typing should count.
+      onEditorChange={(html, editor) => {
+        if (html === initial || !editor.isDirty()) return;
+        onChange(html);
+      }}
       init={{
-        height: 500,
+        height: 440,
         menubar: "edit insert format table",
         plugins: [
           "anchor", "autolink", "charmap", "code", "codesample", "image",
@@ -812,11 +467,7 @@ function TinyEditor({
           "bullist numlist | link image media | " +
           "removeformat | code",
         images_upload_handler: async (blobInfo) => {
-          const file = new File(
-            [blobInfo.blob()],
-            blobInfo.filename(),
-            { type: blobInfo.blob().type },
-          );
+          const file = new File([blobInfo.blob()], blobInfo.filename(), { type: blobInfo.blob().type });
           const res = await api.admin.uploadImage(file);
           if (!res.ok) throw new Error(res.error ?? "Upload failed");
           return res.data.url;
@@ -824,13 +475,7 @@ function TinyEditor({
         automatic_uploads: true,
         file_picker_types: "image",
         content_style: `
-          body {
-            font-family: Inter, system-ui, sans-serif;
-            font-size: 15px;
-            line-height: 1.7;
-            color: #1f2937;
-            margin: 16px;
-          }
+          body { font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.7; color: #1f2937; margin: 16px; }
           img { max-width: 100%; height: auto; border-radius: 8px; }
           h1 { font-size: 26px; font-weight: 700; margin-bottom: 12px; }
           h2 { font-size: 22px; font-weight: 700; margin-bottom: 10px; }
@@ -845,102 +490,3 @@ function TinyEditor({
     />
   );
 }
-
-function PartnerRow({
-  item,
-  onChange,
-  onRemove,
-}: {
-  item: Partner;
-  onChange: (p: Partial<Partner>) => void;
-  onRemove: () => void;
-}) {
-  const toast = useToast();
-  const onPickFile = (file: File | null) => {
-    if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      toast.error("Зөвхөн зургийн файл сонгоно уу.");
-      return;
-    }
-    if (file.size > 2 * 1024 * 1024) {
-      toast.error("Зурагны хэмжээ 2MB-аас бага байх ёстой.");
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = typeof reader.result === "string" ? reader.result : "";
-      if (dataUrl) onChange({ image: dataUrl });
-    };
-    reader.readAsDataURL(file);
-  };
-  return (
-    <>
-      <RowHeader onRemove={onRemove}>{item.alt || "Хамтрагч"}</RowHeader>
-      <div className={ADMIN_FORM_ROW_CLS}>
-        <div className={ADMIN_FIELD_CLS}>
-          <label>Зургийн URL</label>
-          <input
-            value={item.image || ""}
-            onChange={(e) => onChange({ image: e.target.value })}
-            placeholder="Зургийн URL"
-          />
-        </div>
-        <div className={ADMIN_FIELD_CLS}>
-          <label>Зургийн тайлбар</label>
-          <input
-            value={item.alt || ""}
-            onChange={(e) => onChange({ alt: e.target.value })}
-            placeholder="Тайлбар"
-          />
-        </div>
-      </div>
-      <div className={ADMIN_FIELD_CLS}>
-        <label>Веб хаяг (заавал биш)</label>
-        <input
-          value={item.href || ""}
-          onChange={(e) => onChange({ href: e.target.value })}
-          placeholder="https://example.mn"
-          inputMode="url"
-        />
-      </div>
-      <div className={ADMIN_FIELD_CLS}>
-        <label>Зураг оруулах</label>
-        <div className="flex items-center gap-2 max-[640px]:flex-wrap max-[640px]:[&>label]:grow max-[640px]:[&>button]:grow">
-          <label className={`${ADMIN_BTN_CLS} cursor-pointer`}>
-            Файл сонгох
-            <input
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => {
-                onPickFile(e.target.files?.[0] || null);
-                e.currentTarget.value = "";
-              }}
-            />
-          </label>
-          {item.image && (
-            <button
-              type="button"
-              className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_DANGER_CLS}`}
-              onClick={() => onChange({ image: "" })}
-            >
-              Зураг устгах
-            </button>
-          )}
-        </div>
-      </div>
-      {item.image && (
-        <div
-          className={ADMIN_IMAGE_PREVIEW_CLS}
-          style={{
-            aspectRatio: "4 / 1",
-            backgroundImage: `url('${item.image}')`,
-            backgroundSize: "contain",
-            backgroundRepeat: "no-repeat",
-          }}
-        />
-      )}
-    </>
-  );
-}
-

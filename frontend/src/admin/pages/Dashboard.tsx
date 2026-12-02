@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Stats } from "../components/Stats";
 import { Link } from "react-router-dom";
 import {
   listAdminEvents,
@@ -46,6 +47,9 @@ function pct(curr: number, prev: number): number {
   if (prev === 0) return curr > 0 ? 100 : 0;
   return Math.round(((curr - prev) / prev) * 100);
 }
+
+const change = (p: number) =>
+  p === 0 ? "өмнөх хугацаатай ижил" : `өмнөх хугацаанаас ${p > 0 ? "+" : ""}${p}%`;
 
 function money(n: number): string {
   if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + "M₮";
@@ -370,24 +374,13 @@ export default function Dashboard() {
         </div>
       </div>
 
-      <div className="grid gap-3.5 [grid-template-columns:repeat(3,minmax(0,1fr))] max-[720px]:[grid-template-columns:1fr]">
-        <StatCard
-          label="Нийт хэрэглэгч"
-          value={derived.totalUsers.toLocaleString()}
-          badge={null}
-          icon={<IconUsers />}
-        />
-        <StatCard
-          label="Энэ сарын шинэ хэрэглэгч"
-          value={derived.newUsersCurr.toString()}
-          badge={derived.newUsersPct}
-          icon={<IconUserPlus />}
-        />
-        <StatCard
-          label="Энэ сарын захиалга"
-          value={derived.newOrdersCurr.toString()}
-          badge={derived.newOrdersPct}
-          icon={<IconTicket />}
+      <div className="-mb-5">
+        <Stats
+          items={[
+            { label: "Нийт хэрэглэгч", value: derived.totalUsers.toLocaleString("en-US") },
+            { label: "Шинэ хэрэглэгч, энэ хугацаанд", value: String(derived.newUsersCurr), sub: change(derived.newUsersPct) },
+            { label: "Захиалга, энэ хугацаанд", value: String(derived.newOrdersCurr), sub: change(derived.newOrdersPct) },
+          ]}
         />
       </div>
 
@@ -408,7 +401,7 @@ export default function Dashboard() {
           >
             <div className="max-[640px]:min-w-0">
               <div style={{ fontSize: 13, fontWeight: 600, color: "#111" }}>
-                Тасалбар борлуулалт
+                Онлайн тасалбарын орлого
               </div>
               <div
                 className="max-[640px]:[overflow-wrap:anywhere]"
@@ -416,7 +409,7 @@ export default function Dashboard() {
               >
                 {selectedEvent
                   ? selectedEvent.title
-                  : "Бүх тоглолтын нийт борлуулалт"}
+                  : "Бүх арга хэмжээ"}
               </div>
             </div>
             <div
@@ -481,7 +474,7 @@ export default function Dashboard() {
                   color: "#71717a",
                                   }}
               >
-                Тоглолтоор шүүх
+                Арга хэмжээ сонгох
               </div>
               {selectedEventId !== "all" && (
                 <button
@@ -599,7 +592,7 @@ export default function Dashboard() {
                   letterSpacing: "-0.005em",
                 }}
               >
-                Тасалбар үзсэн хэрэглэгч
+                Тасалбар авагчдаас үзсэн нь
               </div>
               <div
                 style={{
@@ -609,7 +602,7 @@ export default function Dashboard() {
                   lineHeight: 1.45,
                 }}
               >
-                Худалдан авагчдын дунд үзсэн / үзээгүй хувь
+                Худалдаж авсан хүмүүсийн хэд нь үзсэн бэ
               </div>
             </div>
           </div>
@@ -707,7 +700,7 @@ export default function Dashboard() {
             <thead>
               <tr>
                 <th>Хэрэглэгч</th>
-                <th>Хаяг</th>
+                <th>И-мэйл, утас</th>
                 <th>Эрх</th>
                 <th>Бүртгүүлсэн</th>
               </tr>
@@ -793,7 +786,7 @@ export default function Dashboard() {
                   </span>
                 </div>
                 <div className={ADMIN_MOBILE_ROW_CLS}>
-                  <span className={ADMIN_MOBILE_LABEL_CLS}>Хаяг</span>
+                  <span className={ADMIN_MOBILE_LABEL_CLS}>И-мэйл, утас</span>
                   <span className={ADMIN_MOBILE_VALUE_CLS}>{u.identifier}</span>
                 </div>
                 <div className={ADMIN_MOBILE_ROW_CLS}>
@@ -811,96 +804,6 @@ export default function Dashboard() {
   );
 }
 
-function StatCard({
-  label,
-  value,
-  badge,
-  icon,
-}: {
-  label: string;
-  value: string;
-  badge: number | null;
-  icon: React.ReactNode;
-}) {
-  return (
-    <div
-      className="max-[980px]:min-w-0 max-[480px]:!px-4"
-      style={{
-        background: "#fff",
-        border: "1px solid #ececef",
-        borderRadius: 14,
-        padding: "18px 20px",
-        display: "flex",
-        flexDirection: "column",
-        gap: 10,
-      }}
-    >
-      <div
-        className="max-[980px]:gap-2.5"
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-        }}
-      >
-        <span
-          className="max-[980px]:min-w-0"
-          style={{
-            fontSize: 11,
-            fontWeight: 600,
-                        color: "#71717a",
-          }}
-        >
-          {label}
-        </span>
-        <span
-          className="max-[980px]:shrink-0"
-          style={{
-            width: 30,
-            height: 30,
-            borderRadius: 8,
-            background: "#EEF0FD",
-            display: "grid",
-            placeItems: "center",
-            color: "#2230C6",
-          }}
-        >
-          {icon}
-        </span>
-      </div>
-      <div
-        className="max-[640px]:[overflow-wrap:anywhere]"
-        style={{
-          fontSize: 30,
-          fontWeight: 700,
-          letterSpacing: "-0.02em",
-          lineHeight: 1,
-          color: "#111",
-        }}
-      >
-        {value}
-      </div>
-      {badge !== null && (
-        <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-          <span
-            style={{
-              fontSize: 11,
-              fontWeight: 600,
-              padding: "2px 7px",
-              borderRadius: 20,
-              background: badge >= 0 ? "#dcfce7" : "#fee2e2",
-              color: badge >= 0 ? "#15803d" : "#b91c1c",
-            }}
-          >
-            {badge >= 0 ? "+" : ""}
-            {badge}%
-          </span>
-          <span style={{ fontSize: 11, color: "#71717a" }}>Өмнөх сараас</span>
-        </div>
-      )}
-    </div>
-  );
-}
 
 type BarDatum = {
   label: string;
@@ -941,7 +844,10 @@ function BarChart({ bars, maxVal }: { bars: BarDatum[]; maxVal: number }) {
               </>
             )}
           </div>
-          <span className="mt-2 text-center text-[11.5px] text-zinc-500 truncate">{b.label}</span>
+          <span className="mt-2 text-center text-[11.5px] text-zinc-600 truncate">
+            <span className="max-[640px]:hidden">{b.label}</span>
+            <span className="hidden max-[640px]:inline">{b.label.replace("-р сар", "")}</span>
+          </span>
         </div>
       ))}
     </div>
@@ -1399,74 +1305,3 @@ function SummaryStat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function IconUsers() {
-  return (
-    <svg
-      width="15"
-      height="15"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-      <circle cx="9" cy="7" r="4" />
-      <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-    </svg>
-  );
-}
-function IconUserPlus() {
-  return (
-    <svg
-      width="15"
-      height="15"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-      <circle cx="8.5" cy="7" r="4" />
-      <line x1="20" y1="8" x2="20" y2="14" />
-      <line x1="23" y1="11" x2="17" y2="11" />
-    </svg>
-  );
-}
-function IconTicket() {
-  return (
-    <svg
-      width="15"
-      height="15"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M2 9a3 3 0 1 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 1 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v2z" />
-    </svg>
-  );
-}
-function IconRevenue() {
-  return (
-    <svg
-      width="15"
-      height="15"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <line x1="12" y1="1" x2="12" y2="23" />
-      <path d="M17 5H9.5a3.5 3.5 0 1 0 0 7h5a3.5 3.5 0 1 1 0 7H6" />
-    </svg>
-  );
-}

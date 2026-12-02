@@ -470,8 +470,8 @@ const EMPTY_CONTENT: HomeContent = {
   hero: DEFAULT_HERO,
 };
 
-export async function getHomeContent(): Promise<HomeContent> {
-  const res = await api.getHomeContent();
+export async function getHomeContent(fresh = false): Promise<HomeContent> {
+  const res = await api.getHomeContent(fresh);
   if (!res.ok) return EMPTY_CONTENT;
   const data: HomeContentResponse = res.data;
   const hero: HeroImage[] =
@@ -528,7 +528,7 @@ export async function updateHomeContent(
       await api.admin.replaceContentSection("hero", patch.hero),
     );
   }
-  return getHomeContent();
+  return getHomeContent(true);
 }
 
 export async function listOrders(

@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Stats } from "../components/Stats";
 import { dateText, timeText } from "../lib/dates";
 import { Link } from "react-router-dom";
 import { listOrders } from "../../data/store";
 import type { OrderRecord, OrderStatus } from "../../data/store";
 import { EmptyState } from "../components/EmptyState";
 import {
-  SkeletonFilters,
   SkeletonStatGrid,
   SkeletonTable,
 } from "../components/Skeleton";
@@ -34,7 +34,7 @@ const money = (n: number | undefined): string =>
   (n || 0).toLocaleString("en-US") + "₮";
 
 const STATUS_LABEL: Record<OrderStatus, string> = {
-  paid: "Төлбөгдсөн",
+  paid: "Төлөгдсөн",
   refunded: "Буцаагдсан",
 };
 
@@ -88,21 +88,20 @@ export default function OrdersList() {
     <>
       <div className={ADMIN_PAGE_HEADER_CLS}>
         <div>
-          <h2>Тасалбар борлуулалт</h2>
+          <h2>360 борлуулалт</h2>
+          <p>Онлайнаар зарагдсан шууд болон нөхөж үзэх тасалбарууд.</p>
         </div>
       </div>
 
       {!allOrders ? (
         <SkeletonStatGrid count={2} />
       ) : allOrders.length > 0 ? (
-        <div className="grid gap-3 mb-5 [grid-template-columns:repeat(2,minmax(0,1fr))]">
-          <StatCard label="Нийт захиалга" value={stats.total.toString()} />
-          <StatCard
-            label="Буцаалт"
-            value={money(stats.refundedAmt)}
-            accent={stats.refunded > 0 ? "refunded" : undefined}
-          />
-        </div>
+        <Stats
+          items={[
+            { label: "Нийт захиалга", value: stats.total.toLocaleString("en-US") },
+            { label: "Буцаасан мөнгө", value: money(stats.refundedAmt) },
+          ]}
+        />
       ) : null}
 
       <div className={ADMIN_FILTERS_CLS}>
@@ -125,7 +124,7 @@ export default function OrdersList() {
           <input
             ref={searchRef}
             type="search"
-            placeholder="Хайх"
+            placeholder="Код, утас, арга хэмжээгээр хайх"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             className="!pl-9 !min-w-[300px]"
@@ -220,9 +219,9 @@ export default function OrdersList() {
             <table className={ADMIN_TABLE_CLS}>
               <thead>
                 <tr>
-                  <th>Захиалга</th>
+                  <th>Код</th>
                   <th>Арга хэмжээ</th>
-                  <th>Хэрэглэгч</th>
+                  <th>Худалдан авагч</th>
                   <th style={{ textAlign: "center" }}>Тоо</th>
                   <th style={{ textAlign: "right" }}>Дүн</th>
                   <th>Төлбөр</th>
@@ -359,7 +358,7 @@ export default function OrdersList() {
                     </span>
                   </div>
                   <div className={ADMIN_MOBILE_ROW_CLS}>
-                    <span className={ADMIN_MOBILE_LABEL_CLS}>Хэрэглэгч</span>
+                    <span className={ADMIN_MOBILE_LABEL_CLS}>Худалдан авагч</span>
                     <span className={ADMIN_MOBILE_VALUE_CLS}>
                       {o.user || "—"}
                     </span>
@@ -407,34 +406,6 @@ export default function OrdersList() {
   );
 }
 
-function StatCard({
-  label,
-  value,
-  accent,
-}: {
-  label: string;
-  value: string;
-  accent?: "paid" | "refunded";
-}) {
-  const valueColor =
-    accent === "paid"
-      ? "text-emerald-700"
-      : accent === "refunded"
-        ? "text-red-600"
-        : "text-zinc-900";
-  return (
-    <div className="bg-white border border-[#ececef] rounded-xl p-4">
-      <span className="text-[12px] text-zinc-500 font-medium">
-        {label}
-      </span>
-      <div
-        className={`text-[22px] font-semibold tracking-[-0.02em] leading-none mt-2 ${valueColor}`}
-      >
-        {value}
-      </div>
-    </div>
-  );
-}
 
 function StatusBadge({ status }: { status: OrderStatus }) {
   if (status === "paid") {

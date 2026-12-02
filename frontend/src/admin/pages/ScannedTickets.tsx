@@ -45,7 +45,7 @@ function friendlyWhen(iso: string): string {
 
 function errorText(code: string): string {
   if (code === "not_found") {
-    return "Серверийн шинэ хувилбар байршуулаагүй байна — backend-ээ deploy хийсний дараа энэ жагсаалт ажиллана.";
+    return "Серверийн хувилбар хуучин байна. Хөгжүүлэгчид мэдэгдэнэ үү.";
   }
   if (code === "network_error") return "Сүлжээнд холбогдож чадсангүй.";
   if (code === "supabase_not_configured") return "Өгөгдлийн сан тохируулагдаагүй байна.";
@@ -131,8 +131,7 @@ export default function ScannedTickets() {
         <div>
           <h2>Уншуулсан тасалбар</h2>
           <p>
-            Хаалган дээр нэвтэрсэн бүх тасалбар — хамгийн сүүлд уншуулсан нь
-            эхэндээ.
+            Хаалгаар орсон тасалбарууд. Сүүлд орсон нь эхэндээ.
           </p>
         </div>
         <button
@@ -141,7 +140,7 @@ export default function ScannedTickets() {
           onClick={() => void load()}
           disabled={loading}
         >
-          Сэргээх
+          Шинэчлэх
         </button>
       </div>
 
@@ -194,8 +193,8 @@ export default function ScannedTickets() {
                 <tr>
                   <th>Код</th>
                   <th>Арга хэмжээ</th>
-                  <th>Бүс</th>
-                  <th>Нэвтэрсэн</th>
+                  <th>Төрөл</th>
+                  <th>Орсон цаг</th>
                 </tr>
               </thead>
               <tbody>
@@ -233,13 +232,13 @@ export default function ScannedTickets() {
                   </span>
                 </div>
                 <div className={ADMIN_MOBILE_ROW_CLS}>
-                  <span className={ADMIN_MOBILE_LABEL_CLS}>Бүс</span>
+                  <span className={ADMIN_MOBILE_LABEL_CLS}>Төрөл</span>
                   <span className={ADMIN_MOBILE_VALUE_CLS}>
                     {r.zone_name_mn ?? "—"}
                   </span>
                 </div>
                 <div className={ADMIN_MOBILE_ROW_CLS}>
-                  <span className={ADMIN_MOBILE_LABEL_CLS}>Нэвтэрсэн</span>
+                  <span className={ADMIN_MOBILE_LABEL_CLS}>Орсон цаг</span>
                   <span className={`${ADMIN_MOBILE_VALUE_CLS} tabular-nums`}>
                     {dateTime(r.used_at)}
                   </span>

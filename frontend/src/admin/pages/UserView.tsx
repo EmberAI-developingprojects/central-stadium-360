@@ -12,8 +12,11 @@ import { useConfirm } from "../components/ConfirmDialog";
 import { useToast } from "../components/Toast";
 import { LoadingState } from "../components/Skeleton";
 import { EmptyState } from "../components/EmptyState";
+import { PageHeader, Section } from "../components/Form";
+import { DetailList } from "../components/Stats";
+import { dateText } from "../lib/dates";
+import { ROLE_HINT, ROLE_LABEL } from "../lib/roles";
 import {
-  ADMIN_ACTIONS_CLS,
   ADMIN_BADGE_ADMIN_CLS,
   ADMIN_BADGE_CANCELLED_CLS,
   ADMIN_BADGE_CLS,
@@ -22,22 +25,6 @@ import {
   ADMIN_BADGE_REFUNDED_CLS,
   ADMIN_BTN_CLS,
   ADMIN_BTN_DANGER_CLS,
-  ADMIN_BTN_GHOST_CLS,
-  ADMIN_BTN_PRIMARY_CLS,
-  ADMIN_BTN_SM_CLS,
-  ADMIN_CARD_CLS,
-  ADMIN_DESKTOP_ONLY_CLS,
-  ADMIN_GRID_2_CLS,
-  ADMIN_GRID_CLS,
-  ADMIN_MOBILE_ACTIONS_CLS,
-  ADMIN_MOBILE_CARD_CLS,
-  ADMIN_MOBILE_CARD_HEAD_CLS,
-  ADMIN_MOBILE_LABEL_CLS,
-  ADMIN_MOBILE_LIST_CLS,
-  ADMIN_MOBILE_ROW_CLS,
-  ADMIN_MOBILE_VALUE_CLS,
-  ADMIN_PAGE_HEADER_CLS,
-  ADMIN_TABLE_CLS,
 } from "../_adminStyles";
 
 const ORDER_STATUS_BADGE: Record<string, string> = {
@@ -47,7 +34,7 @@ const ORDER_STATUS_BADGE: Record<string, string> = {
 };
 
 const ORDER_STATUS_LABEL: Record<string, string> = {
-  paid: "Төлсөн",
+  paid: "Төлөгдсөн",
   refunded: "Буцаагдсан",
   cancelled: "Цуцлагдсан",
 };
@@ -85,91 +72,37 @@ export default function UserView() {
     return <LoadingState label="Хэрэглэгчийн мэдээлэл уншиж байна…" />;
   if (!user) {
     return (
-      <>
-        <div className={ADMIN_PAGE_HEADER_CLS}>
-          <div>
-            <h2>Хэрэглэгч олдсонгүй</h2>
-          </div>
+      <EmptyState
+        variant="error"
+        title="Хэрэглэгч олдсонгүй"
+        description="Устгагдсан эсвэл холбоос буруу байна."
+        action={
           <Link to="/admin/users" className={ADMIN_BTN_CLS}>
-            ← Жагсаалт руу
+            Бүх хэрэглэгч
           </Link>
-        </div>
-        <EmptyState
-          variant="error"
-          title="Хүсэлт оруулсан хэрэглэгч байхгүй"
-          description="ID буруу эсвэл хэрэглэгч устгагдсан байж болзошгүй."
-          action={
-            <Link to="/admin/users" className={ADMIN_BTN_CLS}>
-              ← Бүх хэрэглэгч
-            </Link>
-          }
-        />
-      </>
+        }
+      />
     );
   }
 
   const who = user.fullname || user.identifier;
 
-  const toggleRole = async () => {
-    const next: UserRole = user.role === "admin" ? "user" : "admin";
-    const nextLabel = next === "admin" ? "Админ" : "Хэрэглэгч";
+  const changeRole = async (next: UserRole) => {
+    if (next === user.role) return;
     const ok = await confirm({
-      title:
-        next === "admin"
-          ? "Хэрэглэгчийг админ болгох уу?"
-          : "Админ эрхийг хасах уу?",
-      message: (
-        <>
-          Энэ хэрэглэгчийн эрхийг{" "}
-          <strong className="font-semibold text-zinc-900">«{nextLabel}»</strong>{" "}
-          болгоно.
-        </>
-      ),
-      confirmLabel: next === "admin" ? "Админ болгох" : "Эрх хасах",
+      title: `Эрхийг «${ROLE_LABEL[next]}» болгох уу?`,
+      message: `«${who}»: ${ROLE_HINT[next]}`,
+      confirmLabel: "Эрх солих",
       cancelLabel: "Болих",
-      variant: next === "admin" ? "default" : "warning",
+      variant: next === "admin" ? "warning" : "default",
     });
     if (!ok) return;
     try {
       await setUserRole(user.id, next);
-      toast.success(
-        next === "admin"
-          ? "Хэрэглэгчийг админ болголоо."
-          : "Админ эрхийг хаслаа.",
-      );
+      toast.success(`Эрх «${ROLE_LABEL[next]}» боллоо.`);
       load();
     } catch (e) {
-      toast.error((e as Error).message || "Эрх солих боломжгүй.");
-    }
-  };
-
-  // Rink staff: may scan rink tickets and show the LED board, nothing else.
-  const toggleScanner = async () => {
-    const next: UserRole = user.role === "scanner" ? "user" : "scanner";
-    const ok = await confirm({
-      title:
-        next === "scanner"
-          ? "Тасалбар шалгагч болгох уу?"
-          : "Шалгагч эрхийг хасах уу?",
-      message:
-        next === "scanner"
-          ? "Энэ хэрэглэгч зөвхөн мөсөн гулгуурын тасалбар уншуулах болон LED дэлгэц харах эрхтэй болно."
-          : "Энэ хэрэглэгч энгийн хэрэглэгч болно.",
-      confirmLabel: next === "scanner" ? "Шалгагч болгох" : "Эрх хасах",
-      cancelLabel: "Болих",
-      variant: next === "scanner" ? "default" : "warning",
-    });
-    if (!ok) return;
-    try {
-      await setUserRole(user.id, next);
-      toast.success(
-        next === "scanner"
-          ? "Тасалбар шалгагч болголоо."
-          : "Шалгагч эрхийг хаслаа.",
-      );
-      load();
-    } catch (e) {
-      toast.error((e as Error).message || "Эрх солих боломжгүй.");
+      toast.error(`Эрх сольж чадсангүй: ${(e as Error).message}`);
     }
   };
 
@@ -177,10 +110,10 @@ export default function UserView() {
     const next = !user.disabled;
     if (next) {
       const ok = await confirm({
-        title: "Хандалтыг хязгаарлах уу?",
+        title: "Нэвтрэхийг хаах уу?",
         message:
-          "Хэрэглэгч системд нэвтэрч чадахгүй болно. Та дараа нь буцааж нээж болно.",
-        confirmLabel: "Хязгаарлах",
+          "Энэ хэрэглэгч сайтад нэвтэрч чадахгүй болно. Дараа нь буцааж нээж болно.",
+        confirmLabel: "Нэвтрэхийг хаах",
         cancelLabel: "Болих",
         variant: "danger",
       });
@@ -189,11 +122,11 @@ export default function UserView() {
     try {
       await setUserDisabled(user.id, next);
       toast.success(
-        next ? "Хандалтыг хязгаарласан." : "Хэрэглэгчийг дахин идэвхжүүлсэн.",
+        next ? "Нэвтрэхийг хаалаа." : "Нэвтрэх эрхийг нээлээ.",
       );
       load();
     } catch (e) {
-      toast.error((e as Error).message || "Үйлдэл амжилтгүй.");
+      toast.error((e as Error).message || "Хадгалж чадсангүй.");
     }
   };
 
@@ -222,218 +155,70 @@ export default function UserView() {
 
   return (
     <>
-      <div className={ADMIN_PAGE_HEADER_CLS}>
-        <div>
-          <h2 className="max-[640px]:[overflow-wrap:anywhere]">
-            {user.fullname || user.identifier}
-          </h2>
-          <p className="max-[640px]:[overflow-wrap:anywhere]">
-            {user.identifier}
-          </p>
-        </div>
-        <Link
-          to="/admin/users"
-          className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_GHOST_CLS}`}
-        >
-          ← Жагсаалт руу
-        </Link>
-      </div>
+      <PageHeader
+        title={who}
+        lead={user.fullname ? user.identifier : undefined}
+        backTo="/admin/users"
+        backLabel="Хэрэглэгч"
+        badges={
+          <>
+            <span className={`${ADMIN_BADGE_CLS} ${user.role === "admin" ? ADMIN_BADGE_ADMIN_CLS : ""}`}>{ROLE_LABEL[user.role]}</span>
+            {user.disabled && <span className={`${ADMIN_BADGE_CLS} ${ADMIN_BADGE_DISABLED_CLS}`}>Нэвтрэх хаалттай</span>}
+          </>
+        }
+      />
 
-      <div
-        className={`${ADMIN_GRID_CLS} ${ADMIN_GRID_2_CLS}`}
-        style={{ marginBottom: 18 }}
-      >
-        <div className={ADMIN_CARD_CLS}>
-          <h3>Профайл</h3>
-          <table
-            className={`${ADMIN_TABLE_CLS} max-[640px]:[&_th]:whitespace-normal max-[640px]:[&_td]:[overflow-wrap:anywhere]`}
-          >
-            <tbody>
-              <tr>
-                <th>Нэр</th>
-                <td>{user.fullname || "—"}</td>
-              </tr>
-              <tr>
-                <th>Бүртгэл</th>
-                <td>{user.identifier}</td>
-              </tr>
-              <tr>
-                <th>Эрх</th>
-                <td>
-                  <span
-                    className={
-                      user.role === "admin"
-                        ? `${ADMIN_BADGE_CLS} ${ADMIN_BADGE_ADMIN_CLS}`
-                        : ADMIN_BADGE_CLS
-                    }
-                  >
-                    {user.role === "admin"
-                      ? "Админ"
-                      : user.role === "scanner"
-                        ? "Тасалбар шалгагч"
-                        : "Хэрэглэгч"}
-                  </span>
-                </td>
-              </tr>
-              <tr>
-                <th>Төлөв</th>
-                <td>
-                  {user.disabled ? (
-                    <span
-                      className={`${ADMIN_BADGE_CLS} ${ADMIN_BADGE_DISABLED_CLS}`}
-                    >
-                      Хязгаарлагдсан
-                    </span>
-                  ) : (
-                    <span
-                      className={`${ADMIN_BADGE_CLS} ${ADMIN_BADGE_PAID_CLS}`}
-                    >
-                      Идэвхтэй
-                    </span>
-                  )}
-                </td>
-              </tr>
-              <tr>
-                <th>Бүртгүүлсэн</th>
-                <td>{(user.createdAt || "").slice(0, 10) || "—"}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+      <div className="flex max-w-[860px] flex-col gap-5">
+        <Section title="Эрх">
+          <div role="radiogroup" aria-label="Эрх" className="flex flex-col">
+            {(["user", "scanner", "admin"] as UserRole[]).map((r) => (
+              <label key={r} className="flex cursor-pointer items-start gap-3 border-b border-[#eceef3] py-3 first:pt-0 last:border-b-0 last:pb-0">
+                <input type="radio" name="role" className="mt-1 h-4 w-4 accent-[#2230C6]" checked={user.role === r} onChange={() => void changeRole(r)} />
+                <span>
+                  <span className="block text-[14px] font-medium text-zinc-900">{ROLE_LABEL[r]}</span>
+                  <span className="block text-[13px] text-zinc-600">{ROLE_HINT[r]}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </Section>
 
-        <div className={ADMIN_CARD_CLS}>
-          <h3>Үйлдэл</h3>
-          <div
-            className={`${ADMIN_ACTIONS_CLS} max-[640px]:w-full max-[640px]:[&>button]:w-full`}
-            style={{
-              flexDirection: "column",
-              alignItems: "flex-start",
-              gap: 8,
-            }}
-          >
-            <button
-              type="button"
-              className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_PRIMARY_CLS}`}
-              onClick={toggleRole}
-            >
-              {user.role === "admin" ? "Эрх хасах" : "Админ болгох"}
+        <Section title={`Захиалга (${orders.length})`}>
+          {orders.length === 0 ? (
+            <p className="m-0 text-[14px] text-zinc-600">Энэ хэрэглэгч тасалбар аваагүй байна.</p>
+          ) : (
+            <ul className="m-0 list-none p-0">
+              {orders.map((o) => (
+                <li key={o.code} className="border-b border-[#eceef3] last:border-b-0">
+                  <Link to={`/admin/orders/${o.code}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3 text-zinc-900 no-underline hover:text-[#2230C6]">
+                    <span className="min-w-0 flex-1 basis-[220px] text-[14px] font-medium">{o.title || "—"}</span>
+                    <span className="text-[13.5px] tabular-nums text-zinc-600">{o.purchasedAt ? dateText(new Date(o.purchasedAt)) : ""}</span>
+                    <span className="w-[90px] text-right text-[14px] tabular-nums">{money(o.total)}</span>
+                    <span className={ORDER_STATUS_BADGE[o.status] || ADMIN_BADGE_CLS}>{ORDER_STATUS_LABEL[o.status] || o.status}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+
+        <Section title="Бүртгэл">
+          <DetailList
+            rows={[
+              ["Нэр", user.fullname || "Оруулаагүй"],
+              ["И-мэйл эсвэл утас", user.identifier],
+              ["Бүртгүүлсэн", user.createdAt ? dateText(new Date(user.createdAt)) : "—"],
+            ]}
+          />
+          <div className="flex flex-wrap gap-2.5 border-t border-[#eceef3] pt-5 max-[640px]:[&>*]:grow">
+            <button type="button" className={ADMIN_BTN_CLS} onClick={toggleDisabled}>
+              {user.disabled ? "Нэвтрэхийг нээх" : "Нэвтрэхийг хаах"}
             </button>
-            {user.role !== "admin" && (
-              <button
-                type="button"
-                className={ADMIN_BTN_CLS}
-                onClick={toggleScanner}
-              >
-                {user.role === "scanner"
-                  ? "Шалгагч эрхийг хасах"
-                  : "Тасалбар шалгагч болгох"}
-              </button>
-            )}
-            <button
-              type="button"
-              className={ADMIN_BTN_CLS}
-              onClick={toggleDisabled}
-            >
-              {user.disabled ? "Дахин идэвхжүүлэх" : "Хандалт хязгаарлах"}
-            </button>
-            <button
-              type="button"
-              className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_DANGER_CLS}`}
-              onClick={onDelete}
-            >
+            <button type="button" className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_DANGER_CLS}`} onClick={onDelete}>
               Хэрэглэгчийг устгах
             </button>
           </div>
-        </div>
-      </div>
-
-      <div className={ADMIN_CARD_CLS}>
-        <h3>Захиалгууд ({orders.length})</h3>
-        {orders.length === 0 ? (
-          <div className="text-zinc-500 text-[13px] py-2">
-            <strong className="block text-zinc-900 font-semibold text-[14px] mb-1">
-              Захиалга алга
-            </strong>
-            Энэ хэрэглэгч одоогоор тасалбар аваагүй байна.
-          </div>
-        ) : (
-          <>
-            <table className={`${ADMIN_TABLE_CLS} ${ADMIN_DESKTOP_ONLY_CLS}`}>
-              <thead>
-                <tr>
-                  <th>Код</th>
-                  <th>Арга хэмжээ</th>
-                  <th style={{ textAlign: "right" }}>Нийт</th>
-                  <th>Төлөв</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {orders.map((o) => (
-                  <tr key={o.code}>
-                    <td>
-                      <code style={{ fontSize: 12 }}>{o.code}</code>
-                    </td>
-                    <td>{o.title}</td>
-                    <td style={{ textAlign: "right" }}>{money(o.total)}</td>
-                    <td>
-                      <span
-                        className={
-                          ORDER_STATUS_BADGE[o.status] || ADMIN_BADGE_CLS
-                        }
-                      >
-                        {ORDER_STATUS_LABEL[o.status] || o.status}
-                      </span>
-                    </td>
-                    <td>
-                      <Link
-                        to={`/admin/orders/${o.code}`}
-                        className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS}`}
-                      >
-                        Үзэх
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-
-            <div className={ADMIN_MOBILE_LIST_CLS}>
-              {orders.map((o) => (
-                <div key={o.code} className={ADMIN_MOBILE_CARD_CLS}>
-                  <div className={ADMIN_MOBILE_CARD_HEAD_CLS}>
-                    <code className="font-mono">{o.code}</code>
-                    <span
-                      className={ORDER_STATUS_BADGE[o.status] || ADMIN_BADGE_CLS}
-                    >
-                      {ORDER_STATUS_LABEL[o.status] || o.status}
-                    </span>
-                  </div>
-                  <div className={ADMIN_MOBILE_ROW_CLS}>
-                    <span className={ADMIN_MOBILE_LABEL_CLS}>Арга хэмжээ</span>
-                    <span className={ADMIN_MOBILE_VALUE_CLS}>{o.title}</span>
-                  </div>
-                  <div className={ADMIN_MOBILE_ROW_CLS}>
-                    <span className={ADMIN_MOBILE_LABEL_CLS}>Нийт</span>
-                    <span
-                      className={`${ADMIN_MOBILE_VALUE_CLS} tabular-nums font-semibold`}
-                    >
-                      {money(o.total)}
-                    </span>
-                  </div>
-                  <div className={ADMIN_MOBILE_ACTIONS_CLS}>
-                    <Link
-                      to={`/admin/orders/${o.code}`}
-                      className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS}`}
-                    >
-                      Үзэх
-                    </Link>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
+        </Section>
       </div>
     </>
   );

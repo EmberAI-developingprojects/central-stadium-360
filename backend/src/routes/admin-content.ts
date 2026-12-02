@@ -121,6 +121,16 @@ const TABLE_FOR_SECTION = {
   hero: "home_hero",
 } as const;
 
+// The editor saves whole lists back, so it reads past the public cache.
+adminContent.get("/", async (c) => {
+  const result = await loadHomeContent();
+  if ("error" in result) {
+    return c.json({ ok: false, error: result.error } as const, 500);
+  }
+  c.header("Cache-Control", "no-store");
+  return c.json({ ok: true, data: result } as const);
+});
+
 adminContent.put("/:section", async (c) => {
   const admin = getDb();
   if (!admin) {

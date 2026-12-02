@@ -1,5 +1,10 @@
 import { newZoneDraft, type ZoneDraft } from "../lib/kiosk-zones";
-import { ADMIN_FIELD_CLS } from "../_adminStyles";
+import { ADMIN_BTN_CLS, ADMIN_BTN_DANGER_CLS, ADMIN_BTN_SM_CLS } from "../_adminStyles";
+import { INPUT_CLS, NumberInput } from "./Form";
+
+const ROW_CLS =
+  "grid grid-cols-[minmax(0,1fr)_150px_130px_52px_86px] items-center gap-3 max-[760px]:grid-cols-2 max-[760px]:gap-x-3 max-[760px]:gap-y-2.5";
+const SMALL_LABEL_CLS = "hidden max-[760px]:block mb-1 text-[12.5px] text-zinc-600";
 
 export default function KioskZoneFields({
   value,
@@ -12,138 +17,98 @@ export default function KioskZoneFields({
 }) {
   const patch = (idx: number, p: Partial<ZoneDraft>) =>
     onChange(value.map((d, i) => (i === idx ? { ...d, ...p } : d)));
-  const remove = (idx: number) =>
-    onChange(value.filter((_, i) => i !== idx));
+  const remove = (idx: number) => onChange(value.filter((_, i) => i !== idx));
   const add = () => onChange([...value, newZoneDraft(value.length)]);
 
   return (
-    <div className="flex flex-col gap-4">
-      {value.map((d, idx) => (
-        <div
-          key={d.id || `new-${idx}`}
-          className="rounded-xl border border-[#ececef] bg-[#fafafa] p-4 flex flex-col gap-3"
-        >
-          <div className="flex items-center gap-2">
-            <span
-              className="h-4 w-1.5 rounded-full shrink-0"
-              style={{ background: d.color }}
-              aria-hidden="true"
-            />
-            <input
-              type="text"
-              disabled={disabled}
-              value={d.name}
-              onChange={(e) =>
-                patch(idx, { name: e.target.value, nameEn: e.target.value })
-              }
-              placeholder="Төрлийн нэр (ж: VIP)"
-              aria-label="Төрлийн нэр"
-              className="flex-1 min-w-0 bg-transparent border-0 border-b border-transparent focus:border-zinc-300 focus:outline-none text-[13.5px] font-semibold text-zinc-900 placeholder:font-normal placeholder:text-zinc-400 py-0.5 max-[640px]:text-[16px] max-[640px]:min-h-[40px]"
-            />
-            {d.sold > 0 ? (
-              <span className="ml-auto shrink-0 text-[12px] text-zinc-500 tabular-nums">
-                Зарагдсан: {d.sold}/{d.capacity}
-              </span>
-            ) : (
-              <button
-                type="button"
-                disabled={disabled}
-                onClick={() => remove(idx)}
-                aria-label="Төрөл устгах"
-                title="Төрөл устгах"
-                className="ml-auto shrink-0 inline-flex h-7 w-7 items-center justify-center rounded-lg border border-transparent text-zinc-400 hover:text-red-600 hover:border-red-100 hover:bg-red-50 transition-colors max-[640px]:h-10 max-[640px]:w-10 max-[640px]:-mr-1"
-              >
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  aria-hidden="true"
-                >
-                  <path d="M18 6 6 18" />
-                  <path d="m6 6 12 12" />
-                </svg>
-              </button>
+    <div>
+      {value.length > 0 && (
+        <div className={`${ROW_CLS} border-b border-[#e6e8ee] pb-2 text-[12.5px] text-zinc-600 max-[760px]:hidden`} aria-hidden="true">
+          <span>Төрлийн нэр</span>
+          <span>Үнэ</span>
+          <span>Зарах тоо</span>
+          <span>Өнгө</span>
+          <span />
+        </div>
+      )}
+      {value.map((d, idx) => {
+        const name = d.name.trim() || `${idx + 1}-р төрөл`;
+        return (
+          <div key={d.id || `new-${idx}`} className="border-b border-[#eceef3] py-3">
+            <div className={ROW_CLS}>
+              <div className="min-w-0 max-[760px]:col-span-2">
+                <span className={SMALL_LABEL_CLS}>Төрлийн нэр</span>
+                <input
+                  type="text"
+                  disabled={disabled}
+                  value={d.name}
+                  onChange={(e) => patch(idx, { name: e.target.value, nameEn: e.target.value })}
+                  placeholder="Жишээ: VIP"
+                  aria-label={`${idx + 1}-р төрлийн нэр`}
+                  className={INPUT_CLS}
+                />
+              </div>
+              <div className="min-w-0">
+                <span className={SMALL_LABEL_CLS}>Үнэ</span>
+                <NumberInput
+                  aria-label={`${name}: үнэ`}
+                  disabled={disabled}
+                  value={d.price ? String(d.price) : ""}
+                  onChange={(v) => patch(idx, { price: Number(v) || 0 })}
+                  unit="₮"
+                  placeholder="0"
+                />
+              </div>
+              <div className="min-w-0">
+                <span className={SMALL_LABEL_CLS}>Зарах тоо</span>
+                <NumberInput
+                  aria-label={`${name}: зарах тоо`}
+                  disabled={disabled}
+                  value={d.capacity ? String(d.capacity) : ""}
+                  onChange={(v) => patch(idx, { capacity: Number(v) || 0 })}
+                  placeholder="0"
+                />
+              </div>
+              <div>
+                <span className={SMALL_LABEL_CLS}>Өнгө</span>
+                <input
+                  type="color"
+                  disabled={disabled}
+                  value={d.color}
+                  aria-label={`${name}: киоск дээрх өнгө`}
+                  onChange={(e) => patch(idx, { color: e.target.value })}
+                  className="block h-10 w-[52px] cursor-pointer rounded-md border border-[#d9dbe3] bg-white p-1"
+                />
+              </div>
+              <div className="text-right max-[760px]:self-end">
+                {d.sold > 0 ? (
+                  <span className="text-[13px] tabular-nums text-zinc-600">{d.sold} зарсан</span>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => remove(idx)}
+                    aria-label={`${name} төрлийг хасах`}
+                    className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS} ${ADMIN_BTN_DANGER_CLS}`}
+                  >
+                    Хасах
+                  </button>
+                )}
+              </div>
+            </div>
+            {d.sold > 0 && d.capacity < d.sold && (
+              <p className="m-0 mt-2 text-[12.5px] font-medium text-red-700" role="alert">
+                Зарах тоо нь аль хэдийн зарсан {d.sold} ширхгээс бага байж болохгүй.
+              </p>
             )}
           </div>
-
-          <div className="grid gap-3 [grid-template-columns:1fr_1fr_120px] max-[760px]:[grid-template-columns:1fr_1fr]">
-            <div className={ADMIN_FIELD_CLS}>
-              <label htmlFor={`zone-price-${idx}`}>Үнэ (₮)</label>
-              <input
-                id={`zone-price-${idx}`}
-                type="number"
-                inputMode="numeric"
-                min={0}
-                disabled={disabled}
-                value={d.price || ""}
-                onChange={(e) =>
-                  patch(idx, { price: Number(e.target.value) || 0 })
-                }
-                placeholder="0"
-                className="[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-              />
-            </div>
-            <div className={ADMIN_FIELD_CLS}>
-              <label htmlFor={`zone-cap-${idx}`}>Багтаамж (ширхэг)</label>
-              <input
-                id={`zone-cap-${idx}`}
-                type="number"
-                inputMode="numeric"
-                min={d.sold}
-                disabled={disabled}
-                value={d.capacity || ""}
-                onChange={(e) =>
-                  patch(idx, { capacity: Number(e.target.value) || 0 })
-                }
-                placeholder="0"
-                className="[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-              />
-            </div>
-            <div className={ADMIN_FIELD_CLS}>
-              <label htmlFor={`zone-color-${idx}`}>Өнгө</label>
-              <input
-                id={`zone-color-${idx}`}
-                type="color"
-                disabled={disabled}
-                value={d.color}
-                onChange={(e) => patch(idx, { color: e.target.value })}
-                className="!h-10 !w-full !p-1 cursor-pointer"
-              />
-            </div>
-          </div>
-        </div>
-      ))}
-
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={add}
-        className="self-start inline-flex items-center gap-1.5 rounded-lg border border-dashed border-zinc-300 px-3 py-2 text-[13px] font-medium text-zinc-600 hover:border-zinc-400 hover:text-zinc-900 hover:bg-zinc-50 transition-colors max-[640px]:min-h-[44px] max-[640px]:self-stretch max-[640px]:justify-center max-[640px]:text-[13.5px]"
-      >
-        <svg
-          width="14"
-          height="14"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-          aria-hidden="true"
-        >
-          <path d="M12 5v14" />
-          <path d="M5 12h14" />
-        </svg>
+        );
+      })}
+      <button type="button" disabled={disabled} onClick={add} className={`${ADMIN_BTN_CLS} mt-4`}>
         Төрөл нэмэх
       </button>
-
-      <p className="m-0 text-[12.5px] text-zinc-500 leading-[1.45]">
-        Багтаамж хоосон (0) төрөл киоск дээр гарахгүй. Багтаамж нь суудал биш,
-        зарах тасалбарын тоо — үлдэгдэл зөвхөн админд харагдана; худалдан
-        авагчид төрөл ба үнэ л харагдана.
+      <p className="m-0 mt-3 text-[13px] text-zinc-600">
+        Зарах тоо 0 бол тухайн төрөл киоск дээр гарахгүй. Үлдэгдлийг зөвхөн админ харна.
       </p>
     </div>
   );

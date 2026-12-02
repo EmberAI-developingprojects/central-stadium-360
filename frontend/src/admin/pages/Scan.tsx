@@ -21,11 +21,11 @@ const HISTORY_LIMIT = 30;
 type Tone = "ok" | "warn" | "bad";
 
 const VERDICTS: Record<ScanVerdict, { title: string; tone: Tone }> = {
-  admitted: { title: "ТАСАЛБАР АМЖИЛТТАЙ УНШЛАА", tone: "ok" },
-  already_used: { title: "УНШУУЛСАН КОД?", tone: "warn" },
-  voided: { title: "ХҮЧИНГҮЙ ТАСАЛБАР", tone: "bad" },
-  not_found: { title: "ТАСАЛБАР ОЛДСОНГҮЙ", tone: "bad" },
-  wrong_event: { title: "ӨӨР АРГА ХЭМЖЭЭ", tone: "bad" },
+  admitted: { title: "Орж болно", tone: "ok" },
+  already_used: { title: "Өмнө нь орсон тасалбар", tone: "warn" },
+  voided: { title: "Хүчингүй тасалбар", tone: "bad" },
+  not_found: { title: "Тасалбар олдсонгүй", tone: "bad" },
+  wrong_event: { title: "Өөр арга хэмжээний тасалбар", tone: "bad" },
 };
 
 const TONE_CLS: Record<Tone, string> = {
@@ -342,8 +342,7 @@ export default function Scan() {
         <div>
           <h2>Тасалбар шалгах</h2>
           <p>
-            Утасны камераар зарагдсан тасалбарын QR кодыг уншуулж нэвтрэлтийг
-            баталгаажуулна. Нэг тасалбар зөвхөн нэг удаа нэвтэрнэ.
+            Хаалган дээр тасалбарын QR кодыг уншуулна. Нэг тасалбараар нэг л удаа орно. Мөсөн гулгуурын тасалбарыг «Мөсөн гулгуур» хэсгээс уншуулна.
           </p>
         </div>
       </div>
@@ -383,15 +382,15 @@ export default function Scan() {
 
         {history.length > 0 && (
           <span className="text-[12px] text-zinc-500 ml-auto tabular-nums">
-            Энэ сесст{" "}
+            Одоо{" "}
             <strong className="font-semibold text-zinc-900">
               {history.length}
             </strong>{" "}
-            уншуулалт ·{" "}
+            уншуулсан,{" "}
             <strong className="font-semibold text-zinc-900">
               {admittedCount}
             </strong>{" "}
-            нэвтэрсэн
+            орсон
           </span>
         )}
       </div>
@@ -401,7 +400,7 @@ export default function Scan() {
           <VerdictBanner panel={panel} busy={busy} />
 
           <div className="bg-white border border-[#ececef] rounded-xl overflow-hidden">
-            <div className="relative bg-zinc-950 aspect-[4/3] max-[640px]:aspect-[3/4] max-[640px]:max-h-[58vh]">
+            <div className="relative bg-zinc-950 aspect-[16/10] max-[640px]:aspect-[3/4] max-[640px]:max-h-[58vh]">
               <video
                 ref={videoRef}
                 playsInline
@@ -461,7 +460,7 @@ export default function Scan() {
 
           <div className="bg-white border border-[#ececef] rounded-xl p-5 max-[640px]:p-4">
             <div className="text-[12px] text-zinc-500 font-medium mb-3">
-              Кодыг гараар оруулах
+              Код бичиж шалгах
             </div>
             <div className={`${ADMIN_FIELD_CLS} !flex-row !items-center gap-2`}>
               <input
@@ -507,7 +506,7 @@ function VerdictBanner({ panel, busy }: { panel: Panel; busy: boolean }) {
     return (
       <div className="rounded-2xl bg-red-500 px-6 py-8 text-center text-white max-[640px]:px-4 max-[640px]:py-6">
         <div className="text-[24px] font-bold leading-tight tracking-tight max-[640px]:text-[22px]">
-          АЛДАА ГАРЛАА
+          Шалгаж чадсангүй
         </div>
         <div className="text-[14px] opacity-90 mt-2 max-[640px]:break-words">
           {panel.message}
@@ -548,8 +547,8 @@ function VerdictBanner({ panel, busy }: { panel: Panel; busy: boolean }) {
       {result.used_at && (
         <div className="text-[13px] opacity-90 mt-1">
           {result.verdict === "already_used"
-            ? "Өмнө нэвтэрсэн: "
-            : "Нэвтэрсэн: "}
+            ? "Орсон цаг: "
+            : "Орсон цаг: "}
           {clockTime(result.used_at)}
         </div>
       )}
@@ -558,7 +557,7 @@ function VerdictBanner({ panel, busy }: { panel: Panel; busy: boolean }) {
       </div>
       {result.sold > 0 && (
         <div className="mt-4 inline-flex items-center gap-2 rounded-full bg-black/15 px-3.5 py-1.5 text-[13px] font-semibold tabular-nums max-[640px]:mt-3.5">
-          Нэвтэрсэн {result.admitted}/{result.sold}
+          Орсон {result.admitted}, зарсан {result.sold}
         </div>
       )}
       {busy && <div className="mt-3 text-[12px] opacity-80">Шалгаж байна…</div>}

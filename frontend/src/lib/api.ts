@@ -293,7 +293,16 @@ export const api = {
       `/api/events/${encodeURIComponent(eventId)}/buy-replay`,
     ),
 
-  getHomeContent: () => request<HomeContentResponse>("GET", "/api/content"),
+  // The public response is cached for a minute. The admin saves whole lists
+  // back, so it must never start from a cached copy.
+  getHomeContent: async (fresh = false) => {
+    if (!fresh) return request<HomeContentResponse>("GET", "/api/content");
+    const res = await request<HomeContentResponse>("GET", "/api/admin/content");
+    // Until the backend with that route is deployed.
+    if (!res.ok && res.status === 404)
+      return request<HomeContentResponse>("GET", `/api/content?fresh=${Date.now()}`);
+    return res;
+  },
 
   listHistoryFigures: () => request<DbHistoryFigure[]>("GET", "/api/history"),
 

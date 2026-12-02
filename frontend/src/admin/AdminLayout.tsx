@@ -50,29 +50,29 @@ const NAV: { heading?: string; items: NavItem[] }[] = [
     ],
   },
   {
-    heading: "Сайт",
+    heading: "Бусад",
     items: [
       { to: "/admin/users", label: "Хэрэглэгч", icon: IconUsers },
-      { to: "/admin/content", label: "Контент", icon: IconLayout },
-      { to: "/admin/history", label: "Түүхэн хэсэг", icon: IconHistory },
+      { to: "/admin/content", label: "Мэдээ, хамтрагч", icon: IconLayout },
+      { to: "/admin/history", label: "Захирлууд", icon: IconHistory },
     ],
   },
 ];
 
 const PAGE_TITLES: Record<string, string> = {
-  "/admin": "Хяналтын самбар",
+  "/admin": "Хяналт",
   "/admin/events": "Арга хэмжээ",
-  "/admin/events/new": "Шинэ арга хэмжээ",
-  "/admin/events/new/web": "Шинэ арга хэмжээ — вэб",
-  "/admin/events/new/kiosk": "Шинэ арга хэмжээ — киоск",
-  "/admin/orders": "Захиалга",
-  "/admin/kiosk": "Киоск — биечлэн тасалбар",
+  "/admin/events/new": "Арга хэмжээ нэмэх",
+  "/admin/events/new/web": "Шинэ онлайн арга хэмжээ",
+  "/admin/events/new/kiosk": "Шинэ киоскийн арга хэмжээ",
+  "/admin/orders": "360 борлуулалт",
+  "/admin/kiosk": "Киоск борлуулалт",
   "/admin/rink": "Мөсөн гулгуур",
   "/admin/scan": "Тасалбар шалгах",
   "/admin/scanned": "Уншуулсан тасалбар",
   "/admin/users": "Хэрэглэгч",
-  "/admin/content": "Контент засварлагч",
-  "/admin/history": "Түүхэн хэсэг",
+  "/admin/content": "Мэдээ ба хамтрагч",
+  "/admin/history": "Үе үеийн захирлууд",
 };
 
 export default function AdminLayout() {
@@ -83,11 +83,11 @@ export default function AdminLayout() {
   const title =
     PAGE_TITLES[loc.pathname] ||
     (loc.pathname.startsWith("/admin/events/")
-      ? "Арга хэмжээ засах"
+      ? (loc.pathname.endsWith("/edit") ? "Арга хэмжээ засах" : "Арга хэмжээ")
       : loc.pathname.startsWith("/admin/orders/")
-        ? "Захиалгын дэлгэрэнгүй"
+        ? "Захиалга"
         : loc.pathname.startsWith("/admin/users/")
-          ? "Хэрэглэгчийн дэлгэрэнгүй"
+          ? "Хэрэглэгч"
           : "Админ");
 
   const initials = (session?.fullname || session?.identifier || "A")
