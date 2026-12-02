@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 
 const ADMIN_URL =
-  process.env.TEST_PG_ADMIN_URL ?? "postgres://postgres:localdev@127.0.0.1:55432/postgres";
+  process.env.TEST_PG_ADMIN_URL ?? "postgres://postgres:localdev@127.0.0.1:55433/postgres";
 const TEMPLATE = process.env.TEST_PG_TEMPLATE ?? "cs360_tmpl";
 
 export const KIOSK_KEY = "test-kiosk-key";

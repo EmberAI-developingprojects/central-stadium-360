@@ -242,7 +242,7 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('${order.zone.name(lang)}  ·  ×${order.quantity}',
+                    Text('${order.event.isRink ? s.sizeLabel(order.zone.nameMn) : order.zone.name(lang)}  ·  ×${order.quantity}',
                         style: KioskText.title.copyWith(fontWeight: FontWeight.w500)),
                     const SizedBox(height: 8),
                     Text(_result.reference,
@@ -398,12 +398,17 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
   /// One entry ticket: its scannable gate QR plus zone + (when there is more
   /// than one) a "Ticket i of n" caption.
   Widget _ticketQr(S s, Lang lang, KioskTicket t, int index, int count) {
+    // A rink ticket's "zone" is a skate size.
+    String label(KioskTicket t) =>
+        widget.order.event.isRink ? s.sizeLabel(t.zoneNameMn) : t.zoneName(lang);
     return Column(
       children: [
         Center(child: QrView(data: t.code, size: 240)),
         const SizedBox(height: 12),
         Text(
-          count > 1 ? '${t.zoneName(lang)}  ·  ${s.ticketIndex(index + 1, count)}' : t.zoneName(lang),
+          count > 1
+              ? '${label(t)}  ·  ${s.ticketIndex(index + 1, count)}'
+              : label(t),
           style: KioskText.title.copyWith(fontWeight: FontWeight.w500),
         ),
         const SizedBox(height: 4),

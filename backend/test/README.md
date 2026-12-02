@@ -4,7 +4,7 @@ Integration tests run the app in-process against a real Postgres and a fake QPay
 
 ```bash
 # one-time: Postgres 17 in Docker, restored from a backup, plus every migration
-docker run -d --name cs360-pg -e POSTGRES_PASSWORD=localdev -p 55432:5432 postgres:17
+docker run -d --name cs360-pg -e POSTGRES_PASSWORD=localdev -p 55433:5432 postgres:17
 docker exec cs360-pg psql -U postgres -c "create database cs360"
 # restore ~/Documents/cs360-backups/<dump>/restore/00..04 into cs360, then apply
 # supabase/migrations/0033+ in order, then snapshot it as the template:
