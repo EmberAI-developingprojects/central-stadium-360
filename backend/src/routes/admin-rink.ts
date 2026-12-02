@@ -16,15 +16,27 @@ function reply<T>(c: { json: (body: unknown, status?: number) => Response }, res
 
 const rinkSchema = z.object({
   title: z.string().trim().min(1).max(120),
-  price: z.number().int().min(0).max(10_000_000),
+  // Admin pages opened before prices moved to sizes still send one for all.
+  price: z.number().int().min(1).max(10_000_000).optional(),
   duration_minutes: z.number().int().min(1).max(1440),
   overtime_per_minute: z.number().int().min(0).max(1_000_000),
   on_sale: z.boolean().optional(),
   sizes: z
-    .array(z.object({ size: z.string().trim().min(1).max(20), count: z.number().int().min(0).max(9999) }))
+    .array(
+      z.object({
+        size: z.string().trim().min(1).max(20),
+        price: z.number().int().min(1).max(10_000_000).optional(),
+        count: z.number().int().min(0).max(9999),
+      }),
+    )
     .min(1)
     .max(60),
-});
+})
+  .refine((r) => r.sizes.every((s) => s.price !== undefined || r.price !== undefined), "price_required")
+  .transform(({ price, sizes, ...rest }) => ({
+    ...rest,
+    sizes: sizes.map((s) => ({ ...s, price: (s.price ?? price)! })),
+  }));
 
 adminRink.get("/", async (c) => reply(c, await listRinks()));
 

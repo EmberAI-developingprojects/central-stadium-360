@@ -681,12 +681,14 @@ export interface RinkBoard {
 
 export interface RinkSizeInput {
   size: string;
+  price: number;
   count: number;
 }
 
 export interface RinkSize {
   zone_id: string;
   size: string;
+  price: number;
   count: number;
   /** Pairs bought and not yet returned. */
   out: number;
@@ -696,7 +698,6 @@ export interface RinkSize {
 export interface AdminRink {
   id: string;
   title: string;
-  price: number;
   duration_minutes: number;
   overtime_per_minute: number;
   on_sale: boolean;
@@ -706,7 +707,6 @@ export interface AdminRink {
 
 export interface AdminRinkInput {
   title: string;
-  price: number;
   duration_minutes: number;
   overtime_per_minute: number;
   on_sale?: boolean;

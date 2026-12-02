@@ -222,7 +222,7 @@ export function NumberInput({
         type="text"
         inputMode="numeric"
         autoComplete="off"
-        className={`${INPUT_CLS} tabular-nums ${unit ? "pr-16" : ""}`}
+        className={`${INPUT_CLS} tabular-nums ${unit ? (unit.length > 2 ? "pr-16" : "pr-8") : ""}`}
         value={shown}
         placeholder={placeholder}
         disabled={disabled}

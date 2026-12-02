@@ -133,16 +133,17 @@ describe("pure helpers", () => {
   });
 
   it("validates rink input", () => {
-    const ok = { title: "R", price: 1, duration_minutes: 60, overtime_per_minute: 0, sizes: [{ size: "38", count: 1 }] };
+    const ok = { title: "R", duration_minutes: 60, overtime_per_minute: 0, sizes: [{ size: "38", price: 1, count: 1 }] };
+    assert.equal(rinkLib.validateRinkInput({ ...ok, sizes: [{ size: "38", price: 0, count: 1 }] }), "invalid_price");
     assert.equal(rinkLib.validateRinkInput(ok), null);
     assert.equal(rinkLib.validateRinkInput({ ...ok, title: " " }), "title_required");
     assert.equal(rinkLib.validateRinkInput({ ...ok, sizes: [] }), "sizes_required");
     assert.equal(
-      rinkLib.validateRinkInput({ ...ok, sizes: [{ size: "38", count: 1 }, { size: "38", count: 2 }] }),
+      rinkLib.validateRinkInput({ ...ok, sizes: [{ size: "38", price: 1, count: 1 }, { size: "38", price: 1, count: 2 }] }),
       "duplicate_size",
     );
     assert.equal(rinkLib.validateRinkInput({ ...ok, duration_minutes: 0 }), "invalid_duration");
-    assert.equal(rinkLib.validateRinkInput({ ...ok, sizes: [{ size: "38", count: -1 }] }), "invalid_count");
+    assert.equal(rinkLib.validateRinkInput({ ...ok, sizes: [{ size: "38", price: 1, count: -1 }] }), "invalid_count");
   });
 });
 
@@ -231,7 +232,53 @@ describe("admin rink setup", () => {
     assert.ok((list.json.data as Rink[]).some((r) => r.id === rink.id));
   });
 
-  it("updates price on every size, refuses to shrink below pairs out, and soft-removes sizes", async () => {
+  it("keeps a price per size, sells each at its own, and shows the lowest on the event", async () => {
+    const body = (a: number, b: number) => ({
+      title: "Үнэ",
+      duration_minutes: 60,
+      overtime_per_minute: 3000,
+      sizes: [
+        { size: "30", price: a, count: 5 },
+        { size: "44", price: b, count: 5 },
+      ],
+    });
+    const created = await call(app, "POST", "/admin/rink", { token: admin.token, body: body(8000, 15000) });
+    assert.equal(created.status, 200, JSON.stringify(created.json));
+    const rink = created.json.data as Rink & { sizes: { size: string; price: number; zone_id: string }[] };
+    assert.deepEqual(rink.sizes.map((x) => [x.size, x.price]), [["30", 8000], ["44", 15000]]);
+    const ev = await env.sql.query(`SELECT price FROM public.events WHERE id = $1`, [rink.id]);
+    assert.equal(ev.rows[0].price, 8000);
+
+    const kiosk = await call(app, "GET", "/kiosk/events", { kiosk: true });
+    const shown = (kiosk.json.data as { id: string; zones: { name_mn: string; price: number }[] }[]).find((e) => e.id === rink.id)!;
+    assert.deepEqual(shown.zones.map((z) => [z.name_mn, z.price]), [["30", 8000], ["44", 15000]]);
+
+    const order = await call(app, "POST", "/kiosk/orders", {
+      kiosk: true,
+      body: {
+        event_id: rink.id,
+        items: rink.sizes.map((x) => ({ zone_id: x.zone_id, qty: x.size === "30" ? 2 : 1 })),
+        method: "qpay",
+        buyer_phone: "99112233",
+      },
+    });
+    assert.equal(order.status, 200, JSON.stringify(order.json));
+    const placed = await env.sql.query(`SELECT total FROM public.venue_orders WHERE event_id = $1`, [rink.id]);
+    assert.equal(Number(placed.rows[0].total), 2 * 8000 + 15000);
+
+    // A later price change leaves the placed order alone.
+    const up = await call(app, "PUT", `/admin/rink/${rink.id}`, { token: admin.token, body: body(9000, 16000) });
+    assert.deepEqual(up.json.data.sizes.map((x: { price: number }) => x.price), [9000, 16000]);
+    const after = await env.sql.query(`SELECT total FROM public.venue_orders WHERE event_id = $1`, [rink.id]);
+    assert.equal(Number(after.rows[0].total), 31000);
+
+    for (const sizes of [[{ size: "30", count: 1 }], [{ size: "30", price: 0, count: 1 }], [{ size: "30", price: 1.5, count: 1 }]]) {
+      const bad = await call(app, "POST", "/admin/rink", { token: admin.token, body: { ...body(1, 1), sizes } });
+      assert.equal(bad.status, 400, JSON.stringify(sizes));
+    }
+  });
+
+  it("a single price from an older admin page applies to every size; refuses to shrink below pairs out, and soft-removes sizes", async () => {
     const rink = await createRink();
     await buy(rink, "40", 2);
     const body = (sizes: { size: string; count: number }[], price = 20000) => ({

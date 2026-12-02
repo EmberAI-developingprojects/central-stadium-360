@@ -478,14 +478,13 @@ export async function sendRinkReminders(): Promise<{ sent: number; failed: numbe
 type RinkEventRow = {
   id: string;
   title: string;
-  price: number;
   duration_minutes: number;
   overtime_per_minute: number;
   on_sale: boolean;
   created_at: string;
 };
 
-type ZoneRow = { id: string; event_id: string; name_mn: string; capacity: number; sold: number; sort_order: number };
+type ZoneRow = { id: string; event_id: string; name_mn: string; price: number; capacity: number; sold: number; sort_order: number };
 
 function sizeSortKey(size: string): [number, string] {
   const n = Number.parseFloat(size.replace(",", "."));
@@ -502,7 +501,6 @@ function toAdminRink(e: RinkEventRow, zones: ZoneRow[]): AdminRink {
   return {
     id: e.id,
     title: e.title,
-    price: e.price,
     duration_minutes: e.duration_minutes,
     overtime_per_minute: e.overtime_per_minute,
     on_sale: e.on_sale,
@@ -513,6 +511,7 @@ function toAdminRink(e: RinkEventRow, zones: ZoneRow[]): AdminRink {
       .map((z) => ({
         zone_id: z.id,
         size: z.name_mn,
+        price: z.price,
         count: z.capacity,
         out: z.sold,
         available: Math.max(0, z.capacity - z.sold),
@@ -520,7 +519,7 @@ function toAdminRink(e: RinkEventRow, zones: ZoneRow[]): AdminRink {
   };
 }
 
-const RINK_EVENT_COLS = `id, title, price, rink_duration_minutes AS duration_minutes,
+const RINK_EVENT_COLS = `id, title, rink_duration_minutes AS duration_minutes,
   rink_overtime_per_minute AS overtime_per_minute, show_on_kiosk AS on_sale, created_at`;
 
 export async function listRinks(): Promise<VenueResult<AdminRink[]>> {
@@ -531,7 +530,7 @@ export async function listRinks(): Promise<VenueResult<AdminRink[]>> {
   );
   if (events.length === 0) return { ok: true, data: [] };
   const { rows: zones } = await d.query<ZoneRow>(
-    `SELECT id, event_id, name_mn, capacity, sold, sort_order FROM public.zones WHERE event_id = ANY($1)`,
+    `SELECT id, event_id, name_mn, price, capacity, sold, sort_order FROM public.zones WHERE event_id = ANY($1)`,
     [events.map((e) => e.id)],
   );
   return { ok: true, data: events.map((e) => toAdminRink(e, zones)) };
@@ -539,7 +538,6 @@ export async function listRinks(): Promise<VenueResult<AdminRink[]>> {
 
 export function validateRinkInput(input: AdminRinkInput): string | null {
   if (!input.title?.trim()) return "title_required";
-  if (!Number.isInteger(input.price) || input.price < 0) return "invalid_price";
   if (!Number.isInteger(input.duration_minutes) || input.duration_minutes < 1 || input.duration_minutes > 1440)
     return "invalid_duration";
   if (!Number.isInteger(input.overtime_per_minute) || input.overtime_per_minute < 0)
@@ -550,33 +548,38 @@ export function validateRinkInput(input: AdminRinkInput): string | null {
     if (!size) return "invalid_size";
     if (seen.has(size)) return "duplicate_size";
     seen.add(size);
+    if (!Number.isInteger(s.price) || s.price < 1) return "invalid_price";
     if (!Number.isInteger(s.count) || s.count < 0 || s.count > 9999) return "invalid_count";
   }
   if (seen.size === 0) return "sizes_required";
   return null;
 }
 
+/** The event row keeps the "from" price; what is charged is on each size. */
+function lowestPrice(sizes: AdminRinkInput["sizes"]): number {
+  return Math.min(...sizes.map((s) => s.price));
+}
+
 async function syncSizes(
   c: pg.PoolClient,
   eventId: string,
-  price: number,
   sizes: AdminRinkInput["sizes"],
 ): Promise<string | null> {
   const { rows: existing } = await c.query<ZoneRow>(
-    `SELECT id, event_id, name_mn, capacity, sold, sort_order FROM public.zones WHERE event_id = $1 FOR UPDATE`,
+    `SELECT id, event_id, name_mn, price, capacity, sold, sort_order FROM public.zones WHERE event_id = $1 FOR UPDATE`,
     [eventId],
   );
   const byName = new Map(existing.map((z) => [z.name_mn, z]));
-  const wanted = new Map(sizes.map((s) => [s.size.trim(), s.count]));
+  const wanted = new Map(sizes.map((s) => [s.size.trim(), s]));
   const order = [...wanted.keys()].sort(compareSizes);
 
   for (const z of existing) {
-    const count = wanted.get(z.name_mn);
+    const count = wanted.get(z.name_mn)?.count;
     // A size is never deleted (its tickets reference it): dropping it sets 0.
     if ((count ?? 0) < z.sold) return "count_below_out";
   }
   for (const [i, size] of order.entries()) {
-    const count = wanted.get(size)!;
+    const { count, price } = wanted.get(size)!;
     const z = byName.get(size);
     if (z) {
       await c.query(
@@ -616,9 +619,9 @@ export async function createRink(input: AdminRinkInput): Promise<VenueResult<Adm
           show_on_web, show_on_kiosk)
        VALUES ($1, 'rink', 'upcoming', now(), $2, $3, $4, false, $5)
        RETURNING id`,
-      [input.title.trim(), input.price, input.duration_minutes, input.overtime_per_minute, input.on_sale ?? true],
+      [input.title.trim(), lowestPrice(input.sizes), input.duration_minutes, input.overtime_per_minute, input.on_sale ?? true],
     );
-    await syncSizes(c, rows[0].id, input.price, input.sizes);
+    await syncSizes(c, rows[0].id, input.sizes);
     return rows[0].id;
   });
   return { ok: true, data: (await loadRink(id))! };
@@ -638,10 +641,10 @@ export async function updateRink(
           SET title = $2, price = $3, rink_duration_minutes = $4, rink_overtime_per_minute = $5,
               show_on_kiosk = coalesce($6, show_on_kiosk)
         WHERE id = $1 AND kind = 'rink'`,
-      [id, input.title.trim(), input.price, input.duration_minutes, input.overtime_per_minute, input.on_sale ?? null],
+      [id, input.title.trim(), lowestPrice(input.sizes), input.duration_minutes, input.overtime_per_minute, input.on_sale ?? null],
     );
     if (!rowCount) return "not_found";
-    const sizeErr = await syncSizes(c, id, input.price, input.sizes);
+    const sizeErr = await syncSizes(c, id, input.sizes);
     if (sizeErr) throw new RinkInputError(sizeErr);
     return null;
   }).catch((e: unknown) => {

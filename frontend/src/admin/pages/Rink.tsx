@@ -26,16 +26,16 @@ const LIVE_REFRESH_MS = 10_000;
 
 const ERRORS: Record<string, string> = {
   count_below_out: "Гутлын тоог одоо гадуур байгаа тооноос бага болгох боломжгүй.",
+  invalid_price: "Размер бүрийн үнийг оруулна уу.",
   duplicate_size: "Размер давхардсан байна.",
   sizes_required: "Дор хаяж нэг размер оруулна уу.",
   invalid_input: "Мэдээлэл буруу байна. Талбаруудаа шалгана уу.",
   title_required: "Нэр оруулна уу.",
 };
 
-type SizeRow = { size: string; count: string };
+type SizeRow = { size: string; price: string; count: string };
 type Form = {
   title: string;
-  price: string;
   duration: string;
   overtime: string;
   on_sale: boolean;
@@ -44,7 +44,6 @@ type Form = {
 
 const EMPTY_FORM: Form = {
   title: "Мөсөн гулгуур",
-  price: "",
   duration: "120",
   overtime: "3000",
   on_sale: true,
@@ -54,29 +53,28 @@ const EMPTY_FORM: Form = {
 function toForm(r: AdminRink): Form {
   return {
     title: r.title,
-    price: String(r.price),
     duration: String(r.duration_minutes),
     overtime: String(r.overtime_per_minute),
     on_sale: r.on_sale,
-    sizes: r.sizes.map((s) => ({ size: s.size, count: String(s.count) })),
+    sizes: r.sizes.map((s) => ({ size: s.size, price: String(s.price), count: String(s.count) })),
   };
 }
 
 function toInput(f: Form): AdminRinkInput | string {
   const int = (s: string) => (/^\d+$/.test(s.trim()) ? Number(s.trim()) : NaN);
-  const price = int(f.price);
   const duration = int(f.duration);
   const overtime = int(f.overtime);
   if (!f.title.trim()) return "Нэр оруулна уу.";
-  if (Number.isNaN(price)) return "Тасалбарын үнийг оруулна уу.";
   if (Number.isNaN(duration) || duration < 1) return "Гулгах хугацааг минутаар оруулна уу.";
   if (Number.isNaN(overtime)) return "Хэтэрсэн минутын төлбөрийг оруулна уу.";
   const sizes = f.sizes
-    .filter((s) => s.size.trim() || s.count.trim())
-    .map((s) => ({ size: s.size.trim(), count: int(s.count || "0") }));
+    .filter((s) => s.size.trim() || s.price.trim() || s.count.trim())
+    .map((s) => ({ size: s.size.trim(), price: int(s.price), count: int(s.count || "0") }));
   if (sizes.length === 0) return "Дор хаяж нэг размер оруулна уу.";
   if (sizes.some((s) => !s.size || Number.isNaN(s.count))) return "Размер бүрийн дугаар, тоог оруулна уу.";
-  return { title: f.title.trim(), price, duration_minutes: duration, overtime_per_minute: overtime, on_sale: f.on_sale, sizes };
+  const unpriced = sizes.find((s) => Number.isNaN(s.price) || s.price < 1);
+  if (unpriced) return `Размер ${unpriced.size}: үнийг оруулна уу.`;
+  return { title: f.title.trim(), duration_minutes: duration, overtime_per_minute: overtime, on_sale: f.on_sale, sizes };
 }
 
 function RinkSettings({ rink, onSaved }: { rink: AdminRink | null; onSaved: (r: AdminRink) => void }) {
@@ -119,12 +117,9 @@ function RinkSettings({ rink, onSaved }: { rink: AdminRink | null; onSaved: (r: 
         <TextField label="Нэр" required value={form.title} onChange={(v) => set("title", v)} hint="Киоск болон тасалбар дээр харагдана." />
       </Section>
 
-      <Section title="Үнэ ба хугацаа">
+      <Section title="Хугацаа">
         <Columns>
-          <NumberField label="Нэг тасалбарын үнэ" required value={form.price} onChange={(v) => set("price", v)} unit="₮" placeholder="15,000" hint="Бүх размерт ижил." />
           <NumberField label="Гулгах хугацаа" required value={form.duration} onChange={(v) => set("duration", v)} unit="минут" placeholder="120" hint="Орохдоо уншуулснаас эхэлнэ." />
-        </Columns>
-        <Columns>
           <NumberField
             label="Хэтэрсэн минут бүрийн төлбөр"
             required
@@ -137,11 +132,12 @@ function RinkSettings({ rink, onSaved }: { rink: AdminRink | null; onSaved: (r: 
         </Columns>
       </Section>
 
-      <Section title="Гутал" hint="Размер бүрээс хэдэн хос байгааг оруулна. Бүгд гадуур байгаа размер киоск дээр зарагдахгүй.">
+      <Section title="Гутал ба үнэ" hint="Размер бүрийн үнэ, хэдэн хос байгааг оруулна. Бүгд гадуур байгаа размер киоск дээр зарагдахгүй.">
         {form.sizes.length > 0 && (
           <div>
             <div className={`${SIZE_ROW_CLS} border-b border-[#e6e8ee] pb-2 text-[12.5px] text-zinc-600 max-[640px]:hidden`} aria-hidden="true">
               <span>Размер</span>
+              <span>Үнэ</span>
               <span>Нийт хос</span>
               <span>Одоо гадуур</span>
               <span>Үлдсэн</span>
@@ -157,6 +153,10 @@ function RinkSettings({ rink, onSaved }: { rink: AdminRink | null; onSaved: (r: 
                     <input aria-label={`${i + 1}-р размер`} inputMode="numeric" className={INPUT_CLS} value={s.size} placeholder="38" onChange={(e) => setSize(i, { size: e.target.value })} />
                   </div>
                   <div>
+                    <span className={SIZE_LABEL_CLS}>Үнэ</span>
+                    <NumberInput aria-label={`Размер ${s.size || i + 1}: үнэ`} value={s.price} onChange={(v) => setSize(i, { price: v })} unit="₮" placeholder="15,000" />
+                  </div>
+                  <div>
                     <span className={SIZE_LABEL_CLS}>Нийт хос</span>
                     <NumberInput aria-label={`Размер ${s.size || i + 1}: нийт хос`} value={s.count} onChange={(v) => setSize(i, { count: v })} placeholder="0" />
                   </div>
@@ -168,7 +168,7 @@ function RinkSettings({ rink, onSaved }: { rink: AdminRink | null; onSaved: (r: 
                     <span className={SIZE_LABEL_CLS}>Үлдсэн</span>
                     {live ? live.available : "—"}
                   </span>
-                  <div className="text-right max-[640px]:col-span-2 max-[640px]:text-left">
+                  <div className="text-right max-[640px]:!col-span-6 max-[640px]:text-left">
                     <button
                       type="button"
                       className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS} ${ADMIN_BTN_DANGER_CLS}`}
@@ -186,7 +186,7 @@ function RinkSettings({ rink, onSaved }: { rink: AdminRink | null; onSaved: (r: 
           </div>
         )}
         <div>
-          <button type="button" className={ADMIN_BTN_CLS} onClick={() => set("sizes", [...form.sizes, { size: "", count: "" }])}>
+          <button type="button" className={ADMIN_BTN_CLS} onClick={() => set("sizes", [...form.sizes, { size: "", price: "", count: "" }])}>
             Размер нэмэх
           </button>
         </div>
@@ -202,7 +202,7 @@ function RinkSettings({ rink, onSaved }: { rink: AdminRink | null; onSaved: (r: 
 }
 
 const SIZE_ROW_CLS =
-  "grid grid-cols-[120px_140px_1fr_1fr_90px] items-center gap-4 max-[640px]:grid-cols-2 max-[640px]:gap-3";
+  "grid grid-cols-[110px_160px_110px_1fr_1fr_84px] items-center gap-4 max-[640px]:grid-cols-6 max-[640px]:items-start max-[640px]:gap-3 max-[640px]:[&>*]:col-span-2 max-[640px]:[&>*:nth-child(-n+2)]:col-span-3";
 const SIZE_LABEL_CLS = "hidden max-[640px]:block mb-1 text-[12.5px] text-zinc-600";
 
 function SessionTable({
