@@ -11,18 +11,42 @@ import { minutesLeft, ubClock } from "./format";
 const REFRESH_MS = 10_000;
 const WARNING_MINUTES = 5;
 
-const BOARD_BG = "bg-[linear-gradient(180deg,#F4F9FF,#D9E8FA)]";
+/** Rows keep one large size; a crowd that does not fit turns into pages. */
+const ROWS = 8;
+const PAGE_SIZE = ROWS * 2;
+const PAGE_MS = 8_000;
 
-function tileTone(left: number): string {
-  if (left < 0) return "bg-red-600 text-white";
-  if (left <= WARNING_MINUTES) return "bg-amber-400 text-black";
-  return "bg-white text-[#00145C]";
+function timeTone(left: number): string {
+  if (left < 0) return "text-[#C81E1E]";
+  if (left <= WARNING_MINUTES) return "text-[#B45309]";
+  return "text-[#0B1533]";
 }
 
-/** Tiles fill the screen: few skaters get big tiles, many get smaller ones. */
-function layout(count: number): { cols: number; rows: number } {
-  const cols = Math.max(2, Math.ceil(Math.sqrt(count * 1.2)));
-  return { cols, rows: Math.max(2, Math.ceil(count / cols)) };
+type LiveRow = RinkBoardRow & { left: number };
+
+function BoardColumn({ rows }: { rows: LiveRow[] }) {
+  return (
+    <section className="min-w-0">
+      <div className="grid grid-cols-[1fr_0.7fr_1fr] items-center h-[6vh] text-[2.4vh] font-medium text-[#56617A] border-0 border-b-[0.3vh] border-solid border-[#0B1533]">
+        <span>Утас</span>
+        <span className="text-center">Дуусах</span>
+        <span className="text-right">Үлдсэн</span>
+      </div>
+      {rows.map((r) => (
+        <div
+          key={`${r.phone_masked}-${r.ends_at}-${r.size}`}
+          className="grid grid-cols-[1fr_0.7fr_1fr] items-center h-[9vh] border-0 border-b border-solid border-[#DDE2EC] tabular-nums whitespace-nowrap"
+        >
+          <span className="text-[5vh] font-semibold">{r.phone_masked}</span>
+          <span className="text-center text-[3.8vh] text-[#56617A]">{ubClock(r.ends_at)}</span>
+          <span className={`text-right text-[5.6vh] font-bold ${timeTone(r.left)}`}>
+            {r.left < 0 ? `+${-r.left}` : r.left}
+            <span className="text-[2.8vh] font-semibold"> мин</span>
+          </span>
+        </div>
+      ))}
+    </section>
+  );
 }
 
 export default function RinkBoard() {
@@ -71,11 +95,15 @@ export default function RinkBoard() {
   const live = (rows ?? [])
     .map((r) => ({ ...r, left: minutesLeft(r.ends_at, serverNow) }))
     .sort((a, b) => a.left - b.left);
-  const { cols, rows: tileRows } = layout(live.length);
+  const pages = Math.max(1, Math.ceil(live.length / PAGE_SIZE));
+  const page = Math.floor(now / PAGE_MS) % pages;
+  const shown = live.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  const twoColumns = live.length > ROWS;
+  const firstColumn = twoColumns ? Math.ceil(shown.length / 2) : shown.length;
 
   if (denied) {
     return (
-      <div className={`min-h-screen ${BOARD_BG} text-[#00145C] grid place-items-center text-center p-8`}>
+      <div className={`min-h-screen bg-white text-[#0B1533] grid place-items-center text-center p-8`}>
         <div>
           <p className="text-[28px] font-bold mb-6">Нэвтрэх шаардлагатай</p>
           <button type="button" onClick={() => navigate("/login?next=/scanner")} className="rounded-xl border-0 cursor-pointer bg-[#0026C8] text-white font-semibold px-6 py-4 text-[18px]">
@@ -87,60 +115,44 @@ export default function RinkBoard() {
   }
 
   return (
-    <div className={`h-screen ${BOARD_BG} text-[#00145C] flex flex-col cursor-none select-none overflow-hidden`}>
-      <header className="flex items-center gap-6 px-[3vw] py-[1.6vh] bg-[#0026C8] text-white">
-        <img src="/assets/images/brand/logo-white.png" alt="" className="h-[6vh] w-auto" />
-        <h1 className="m-0 text-[4.5vh] font-extrabold tracking-tight">МӨСӨН ГУЛГУУР</h1>
+    <div className="h-screen bg-white text-[#0B1533] flex flex-col cursor-none select-none overflow-hidden">
+      <header className="flex items-center gap-[2.4vw] px-[3.4vw] h-[12vh] shrink-0">
+        <img src="/assets/images/brand/logo.png" alt="" className="h-[7vh] w-auto" />
+        <h1 className="m-0 text-[4.4vh] font-bold tracking-[-0.02em]">Мөсөн гулгуур</h1>
         <div className="flex-1" />
-        {offline && <span className="text-[2.2vh] text-amber-300">Холболт тасарсан — сүүлийн мэдээлэл</span>}
-        <span className="text-[5vh] font-bold tabular-nums">{ubClock(new Date(serverNow).toISOString())}</span>
+        {offline && <span className="text-[2.6vh] font-semibold text-[#C81E1E]">Холболт тасарсан</span>}
+        <span className="text-[6vh] font-bold tabular-nums">{ubClock(new Date(serverNow).toISOString())}</span>
       </header>
 
       {rows === null ? (
-        <div className="flex-1 grid place-items-center text-[3vh] text-[#00145C]/70">Ачаалж байна…</div>
+        <div className="flex-1 grid place-items-center text-[3vh] text-[#56617A]">Ачаалж байна…</div>
       ) : live.length === 0 ? (
         <div className="flex-1 grid place-items-center text-center">
           <div>
-            <p className="m-0 text-[7vh] font-extrabold">Тавтай морилно уу</p>
-            <p className="m-0 mt-[2vh] text-[3vh] text-[#00145C]/70">Одоогоор гулгаж буй хүн алга</p>
+            <p className="m-0 text-[9vh] font-bold tracking-[-0.02em]">Тавтай морилно уу</p>
+            <p className="m-0 mt-[2vh] text-[3.4vh] text-[#56617A]">Тасалбараа уншуулснаар таны цаг эхэлнэ</p>
           </div>
         </div>
       ) : (
-        <main
-          className="flex-1 min-h-0 grid gap-[1.6vh] px-[3vw] py-[2.4vh]"
-          style={{
-            gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
-            gridTemplateRows: `repeat(${tileRows}, minmax(0, 1fr))`,
-            // One unit that fits the tile both ways; the text scales from it.
-            ["--u" as string]: `min(${76 / tileRows}vh, ${56 / cols}vw)`,
-          }}
-        >
-          {live.map((r) => (
-            <div
-              key={`${r.phone_masked}-${r.ends_at}-${r.size}`}
-              className={`${tileTone(r.left)} min-h-0 rounded-[2vh] shadow-[0_0.4vh_1.6vh_rgba(0,20,92,.12)] flex flex-col items-center justify-center`}
-            >
-              <span className="font-bold tabular-nums whitespace-nowrap leading-none" style={{ fontSize: "calc(var(--u) * .19)" }}>
-                {r.phone_masked}
-              </span>
-              <span className="font-extrabold tabular-nums whitespace-nowrap leading-none mt-[1.4vh]" style={{ fontSize: "calc(var(--u) * .4)" }}>
-                {r.left < 0 ? `+${-r.left}` : r.left}
-                <span className="font-bold" style={{ fontSize: "calc(var(--u) * .16)" }}> мин</span>
-              </span>
-            </div>
-          ))}
+        <main className={`flex-1 min-h-0 grid gap-x-[5vw] px-[3.4vw] content-start ${twoColumns ? "grid-cols-2" : "grid-cols-1"}`}>
+          <BoardColumn rows={shown.slice(0, firstColumn)} />
+          {shown.length > firstColumn && <BoardColumn rows={shown.slice(firstColumn)} />}
         </main>
       )}
 
-      <footer className="px-[3vw] pb-[2vh] flex items-center gap-[3vw] text-[2.2vh] text-[#00145C]/80">
-        <span><span className="inline-block w-[1.6vh] h-[1.6vh] rounded-sm bg-amber-400 mr-2 align-middle" />5 минутаас бага үлдсэн</span>
-        <span><span className="inline-block w-[1.6vh] h-[1.6vh] rounded-sm bg-red-600 mr-2 align-middle" />Цаг хэтэрсэн — минут бүрт нэмэлт төлбөртэй</span>
+      <footer className="px-[3.4vw] h-[8vh] shrink-0 flex items-center gap-[2vw] text-[2.4vh] text-[#56617A]">
+        <span>Цаг хэтэрвэл минут бүрт нэмэлт төлбөртэй</span>
         <div className="flex-1" />
+        {pages > 1 && (
+          <span className="tabular-nums">
+            Нийт {live.length} хүн, {page + 1}/{pages}
+          </span>
+        )}
         {!fullscreen && (
           <button
             type="button"
             onClick={() => void document.documentElement.requestFullscreen?.()}
-            className="cursor-pointer rounded-lg bg-transparent border border-solid border-[#00145C]/40 px-4 py-2 text-[#00145C]"
+            className="cursor-pointer rounded-lg bg-transparent border border-solid border-[#B8C0D0] px-4 py-2 text-[16px] font-[inherit] text-[#0B1533]"
           >
             Бүтэн дэлгэц
           </button>
