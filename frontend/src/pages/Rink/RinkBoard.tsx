@@ -127,11 +127,7 @@ export default function RinkBoard() {
       {rows === null ? (
         <div className="flex-1 grid place-items-center text-[3vh] text-[#56617A]">Ачаалж байна…</div>
       ) : live.length === 0 ? (
-        <div className="flex-1 grid place-items-center text-center px-[6vw]">
-          <p className="m-0 text-[9vh] leading-[1.2] font-bold tracking-[-0.02em] [text-wrap:balance]">
-            Цагийг хөгжилтэй өнгөрүүлээрэй, баярлалаа
-          </p>
-        </div>
+        <div className="flex-1" />
       ) : (
         <main className={`flex-1 min-h-0 grid gap-x-[5vw] px-[3.4vw] content-start ${twoColumns ? "grid-cols-2" : "grid-cols-1"}`}>
           <BoardColumn rows={shown.slice(0, firstColumn)} />
@@ -140,7 +136,6 @@ export default function RinkBoard() {
       )}
 
       <footer className="px-[3.4vw] h-[8vh] shrink-0 flex items-center gap-[2vw] text-[2.4vh] text-[#56617A]">
-        <span>Цаг хэтэрвэл минут бүрт нэмэлт төлбөртэй</span>
         <div className="flex-1" />
         {pages > 1 && (
           <span className="tabular-nums">
