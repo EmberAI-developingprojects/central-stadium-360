@@ -1,6 +1,6 @@
 /** One renderable block of a thermal-printer document (consumed by winprint.ts / print_doc.ps1). */
 export type PrintBlock =
-    | { type: 'text'; text: string; align?: 'left' | 'center' | 'right'; size?: 'sm' | 'md' | 'lg' | 'xl'; bold?: boolean }
+    | { type: 'text'; text: string; align?: 'left' | 'center' | 'right'; size?: 'sm' | 'md' | 'lg' | 'xl' | 'xxl'; bold?: boolean }
     | { type: 'kv'; k: string; v: string }
     | { type: 'rule' }
     | { type: 'space'; mm: number }
@@ -31,10 +31,10 @@ export interface TicketInput {
     compact?: boolean;
     /**
      * Ice rink skate rental: the zone is a skate size, the time starts at the
-     * first scan (not at a fixed date), and the buyer finds themselves on the
-     * LED board by this masked phone.
+     * first scan (not at a fixed date), and the skater finds themselves on the
+     * LED board by this day number ("007"). The phone is never printed.
      */
-    rink?: { durationMinutes: number; phoneMasked: string | null };
+    rink?: { durationMinutes: number; number?: string | null };
 }
 
 function rinkDuration(minutes: number): string {
@@ -151,12 +151,21 @@ function rinkTicketSpec(t: TicketInput, rink: NonNullable<TicketInput['rink']>):
         { type: 'text', text: t.venue, align: 'center', size: 'lg', bold: true },
         { type: 'text', text: 'МӨСӨН ГУЛГУУРЫН ТАСАЛБАР', align: 'center', size: 'sm' },
         { type: 'rule' },
+    ];
+    if (rink.number) {
+        // The number is what the skater looks for on the LED board: big, first.
+        blocks.push(
+            { type: 'text', text: 'ТАНЫ ДУГААР', align: 'center', size: 'sm', bold: true },
+            { type: 'text', text: rink.number, align: 'center', size: 'xxl', bold: true },
+            { type: 'text', text: 'LED дэлгэцээс энэ дугаараар цагаа харна.', align: 'center', size: 'sm' },
+            { type: 'rule' },
+        );
+    }
+    blocks.push(
         { type: 'kv', k: 'Гутлын размер', v: t.zone },
         { type: 'kv', k: 'Гулгах хугацаа', v: rinkDuration(rink.durationMinutes) },
         { type: 'kv', k: 'Тасалбар', v: t.seq ?? `${t.quantity} ширхэг` },
-    ];
-    if (rink.phoneMasked)
-        blocks.push({ type: 'kv', k: 'Утас', v: rink.phoneMasked });
+    );
     if (t.price != null && !t.compact)
         blocks.push({ type: 'kv', k: 'Үнэ', v: mnt(t.price) });
     if (t.purchasedAt && !t.compact)

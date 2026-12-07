@@ -26,7 +26,7 @@ import {
 } from "./qpay";
 import { buildKioskCallbackUrl, getCallbackSecret } from "./qpay-signature";
 import { publishedOn, withChannelFallback } from "./event-channels";
-import { normalizeRinkPhone } from "./rink";
+import { dayNumberLabel, normalizeRinkPhone, numberRinkTickets } from "./rink";
 
 const KIOSK_SALE_GRACE_MS = 12 * 60 * 60 * 1000;
 
@@ -356,6 +356,19 @@ async function settleOrder(order: DbVenueOrder): Promise<KioskOrderStatus> {
         order.id,
         mintErr.message.slice(0, 300),
       );
+    } else {
+      // Rink: the day's short numbers. A failure here must not lose the sale;
+      // the ticket still works by its QR, just without a number.
+      try {
+        const numbers = await numberRinkTickets(order.id);
+        for (const t of out) {
+          const n = numbers.get(t.code);
+          if (n != null) t.number = dayNumberLabel(n);
+        }
+        if (numbers.size > 0) out.sort((x, y) => (numbers.get(x.code) ?? 0) - (numbers.get(y.code) ?? 0));
+      } catch (err) {
+        console.error("rink_day_number_failed", order.id, String(err).slice(0, 300));
+      }
     }
   }
 
@@ -477,7 +490,7 @@ async function loadOrderView(order: DbVenueOrder): Promise<KioskOrderStatus> {
   const admin = getDb()!;
   const { data: tickets } = await admin
     .from("venue_tickets")
-    .select("code,zone_id")
+    .select("code,zone_id,day_no")
     .eq("order_id", order.id);
   const names = new Map(order.items.map((it) => [it.zone_id, it] as const));
   const out: KioskTicketOut[] = (tickets ?? []).map((t) => {
@@ -486,8 +499,12 @@ async function loadOrderView(order: DbVenueOrder): Promise<KioskOrderStatus> {
       code: t.code,
       zone_name_mn: it?.zone_name_mn ?? "",
       zone_name_en: it?.zone_name_en ?? "",
+      ...(t.day_no != null ? { number: dayNumberLabel(t.day_no) } : {}),
     };
   });
+  // Rink tickets in number order, as they were printed.
+  const num = new Map((tickets ?? []).map((t) => [t.code, t.day_no ?? 0]));
+  out.sort((x, y) => (num.get(x.code) ?? 0) - (num.get(y.code) ?? 0));
   return toView(order, out);
 }
 

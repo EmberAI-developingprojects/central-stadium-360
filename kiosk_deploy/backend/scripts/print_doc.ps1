@@ -58,7 +58,7 @@ function New-Font([double]$pt, [bool]$bold) {
   New-Object System.Drawing.Font($fontFamily, [single]$pt, $style, [System.Drawing.GraphicsUnit]::Point)
 }
 function Pt([string]$size) {
-  switch ($size) { 'sm' {8} 'lg' {14} 'xl' {20} default {10.5} }
+  switch ($size) { 'sm' {8} 'lg' {14} 'xl' {20} 'xxl' {40} default {10.5} }
 }
 function Align([string]$a) {
   switch ($a) { 'center' {[System.Drawing.StringAlignment]::Center} 'right' {[System.Drawing.StringAlignment]::Far} default {[System.Drawing.StringAlignment]::Near} }

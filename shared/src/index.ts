@@ -461,6 +461,8 @@ export interface KioskTicketOut {
   code: string;
   zone_name_mn: string;
   zone_name_en: string;
+  /** Rink only: the day's short number ("007"), printed big and shown on the LED board. */
+  number?: string | null;
 }
 
 export interface KioskOrderStatus {
@@ -649,9 +651,10 @@ export type RinkScanVerdict =
 
 export interface RinkTicketView {
   code: string;
+  /** The day's short number ("007"); null on tickets sold before numbers existed. */
+  number: string | null;
   status: VenueTicketStatus;
   size: string;
-  phone_masked: string | null;
   event_title: string;
   duration_minutes: number;
   started_at: string | null;
@@ -679,7 +682,8 @@ export interface RinkOvertimeInvoice {
 }
 
 export interface RinkBoardRow {
-  phone_masked: string;
+  /** The ticket's day number ("007"). The board never shows a phone. */
+  number: string;
   size: string;
   /** warning: ≤5 minutes left; late: past the end and still on the ice. */
   status: "on_time" | "warning" | "late";
@@ -732,6 +736,8 @@ export interface AdminRinkInput {
 
 export interface AdminRinkSession extends RinkTicketView {
   phone: string | null;
+  /** How the ticket was paid for at the kiosk. */
+  payment_method: "qpay" | "card" | null;
   paid_at: string | null;
   started_by_name: string | null;
   ended_by_name: string | null;
@@ -746,6 +752,8 @@ export interface AdminRinkLive {
   done_today: AdminRinkSession[];
   totals: {
     sold_today: number;
+    /** Today's ticket sales by kiosk payment: tickets and money taken. */
+    sales: Record<"qpay" | "card", { count: number; amount: number }>;
     on_ice: number;
     overdue: number;
     overtime_paid_qpay: number;

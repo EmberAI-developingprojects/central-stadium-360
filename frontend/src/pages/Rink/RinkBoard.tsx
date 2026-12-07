@@ -4,8 +4,8 @@ import type { RinkBoardRow } from "@cs360/shared";
 import { api } from "../../lib/api";
 import { minutesLeft, ubClock } from "./format";
 
-// Full-screen board for the rink's LED screen: every skater on the ice with
-// their masked phone and the minutes left. Data refreshes every 10s; the
+// Full-screen board for the rink's LED screen: every skater on the ice by the
+// day number printed on their ticket, and the minutes left. No phones. Data refreshes every 10s; the
 // minutes tick locally every second against the server's clock.
 
 const REFRESH_MS = 10_000;
@@ -34,7 +34,7 @@ function layoutFor(count: number) {
     gap,
     rowVh,
     showStatus: step.cols === 2,
-    // Phone text size: whatever fits the row and the column, every size hangs on it.
+    // Base text size: whatever fits the row and the column, every size hangs on it.
     unit: `min(${rowVh * (step.cols === 2 ? 0.43 : 0.46)}vh, ${colVw / (step.cols === 2 ? 11.5 : 10.2)}vw)`,
   };
 }
@@ -54,17 +54,17 @@ function BoardColumn({ rows, layout }: { rows: LiveRow[]; layout: ReturnType<typ
         className="flex items-center justify-between h-[6vh] text-[#56617A] font-medium border-0 border-b-[0.35vh] border-solid border-[#0026C8] whitespace-nowrap"
         style={{ fontSize: "max(1.9vh, calc(var(--u) * .4))" }}
       >
-        <span>Утас</span>
+        <span>Дугаар</span>
         <span>{layout.cols > 3 ? "Үлдсэн" : "Үлдсэн хугацаа"}</span>
       </div>
       {rows.map((r) => (
         <div
-          key={`${r.phone_masked}-${r.ends_at}-${r.size}`}
+          key={`${r.number}-${r.ends_at}-${r.size}`}
           className={`flex items-center justify-between border-0 border-b border-solid border-[#DDE2EC] tabular-nums whitespace-nowrap ${tone(r.left)}`}
           style={{ height: `${layout.rowVh}vh` }}
         >
-          <span className="font-semibold" style={{ fontSize: "var(--u)" }}>
-            {r.phone_masked}
+          <span className="font-extrabold leading-none" style={{ fontSize: "calc(var(--u) * 1.3)" }}>
+            {r.number}
           </span>
           {layout.showStatus && r.left <= WARNING_MINUTES && (
             <span className="ml-auto font-semibold" style={{ fontSize: "calc(var(--u) * .42)" }}>

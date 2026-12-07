@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:stadium_kiosk/l10n/app_lang.dart';
 import 'package:stadium_kiosk/l10n/strings.dart';
 import 'package:stadium_kiosk/models/event.dart';
+import 'package:stadium_kiosk/models/payment.dart';
+import 'package:stadium_kiosk/screens/confirmation_screen.dart';
 import 'package:stadium_kiosk/models/ticket_order.dart';
 import 'package:stadium_kiosk/screens/rink_phone_screen.dart';
 
@@ -110,5 +112,38 @@ void main() {
     expect(find.text(S(Lang.mn).phoneInvalid), findsNothing);
     await tap('⌫');
     expect(find.text('9911 223•'), findsOneWidget);
+  });
+
+  group('day number', () {
+    test('a paid ticket carries its number; a match ticket has none', () {
+      final t = KioskTicket.fromJson({'code': 'NS-1', 'zone_name_mn': '38', 'zone_name_en': 'Size 38', 'number': '007'});
+      expect(t.number, '007');
+      expect(KioskTicket.fromJson({'code': 'NS-2', 'zone_name_mn': 'VIP', 'zone_name_en': 'VIP'}).number, isNull);
+      expect(KioskTicket.fromJson({'code': 'NS-3', 'zone_name_mn': '38', 'zone_name_en': '', 'number': null}).number, isNull);
+    });
+  });
+
+  testWidgets('the rink confirmation shows the day number big, and no phone', (tester) async {
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final e = Event.fromJson(_json(kind: 'rink', duration: 120));
+    final order = TicketOrder(event: e, zone: e.zones.single, quantity: 1).copyWith(buyerPhone: '99112234');
+    final result = KioskOrderStatus.fromJson({
+      'order_id': 'o1',
+      'reference': 'R1',
+      'status': 'paid',
+      'total': 15000,
+      'tickets': [
+        {'code': 'NS-ABC', 'zone_name_mn': '38', 'zone_name_en': 'Size 38', 'number': '042'},
+      ],
+    });
+    await tester.pumpWidget(MaterialApp(home: AppLang(child: ConfirmationScreen(order: order, result: result))));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('042'), findsOneWidget);
+    expect(find.text(S(Lang.mn).rinkNumberLabel), findsOneWidget);
+    expect(find.textContaining('99112234'), findsNothing);
+    expect(find.textContaining('9911'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
   });
 }

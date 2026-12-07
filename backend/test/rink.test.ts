@@ -450,18 +450,124 @@ describe("kiosk sale", () => {
     assert.equal(status.json.data.tickets.length, 1);
   });
 
-  it("gives the printer the duration and the masked phone", async () => {
+  it("gives the printer the duration and the day number, never the phone", async () => {
     const rink = await createRink();
     const [code] = await buy(rink, "38", 1, "88112233");
     const jobs = await call(app, "GET", "/kiosk/print-jobs", { kiosk: true });
-    const job = (jobs.json.data as { kind: string; tickets: { code: string }[]; rink_duration_minutes: number; buyer_phone_masked: string }[]).find((j) =>
+    const job = (jobs.json.data as { kind: string; tickets: { code: string; number: string }[]; rink_duration_minutes: number; buyer_phone_masked: string | null }[]).find((j) =>
       j.tickets.some((t) => t.code === code),
     );
     assert.ok(job, "no print job");
     assert.equal(job.kind, "rink");
     assert.equal(job.rink_duration_minutes, 120);
-    assert.equal(job.buyer_phone_masked, "88***233");
-    assert.ok(!JSON.stringify(job).includes("88112233"), "full phone sent to the printer");
+    assert.equal(job.buyer_phone_masked, null);
+    assert.match(job.tickets[0].number, /^\d{3}$/);
+    assert.equal(Number(job.tickets[0].number), (await ticketRow(code)).day_no);
+    const raw = JSON.stringify(job);
+    assert.ok(!raw.includes("88112233") && !raw.includes("88***233"), "phone sent to the printer");
+  });
+});
+
+// ---------------------------------------------------------------- day numbers
+
+describe("day numbers", () => {
+  const ubToday = async () =>
+    (await env.sql.query(`SELECT to_char((now() AT TIME ZONE 'Asia/Ulaanbaatar')::date, 'YYYY-MM-DD') AS d`)).rows[0].d as string;
+  const counter = async () =>
+    (await env.sql.query(`SELECT last FROM public.rink_day_counters WHERE day = $1::date`, [await ubToday()])).rows[0]?.last ?? 0;
+
+  it("numbers tickets 1, 2, 3… for the day, one after another across orders and in one order", async () => {
+    const rink = await createRink({ sizes: [{ size: "38", count: 10, price: 15000 }] });
+    const before = await counter();
+    const [a] = await buy(rink, "38", 1, "99000001");
+    const three = await buy(rink, "38", 3, "99000002");
+    assert.equal((await ticketRow(a)).day_no, before + 1);
+    const nums = (await Promise.all(three.map(async (c) => (await ticketRow(c)).day_no))).sort((x, y) => x - y);
+    assert.deepEqual(nums, [before + 2, before + 3, before + 4]);
+    // The kiosk lists an order's tickets in number order.
+    assert.deepEqual(
+      await Promise.all(three.map(async (c) => (await ticketRow(c)).day_no)),
+      nums,
+    );
+    assert.equal(await counter(), before + 4);
+  });
+
+  it("hands the number to the kiosk with the paid order, padded to three digits", async () => {
+    const rink = await createRink();
+    const zone = rink.sizes[0].zone_id;
+    const order = await call(app, "POST", "/kiosk/orders", {
+      kiosk: true,
+      body: { event_id: rink.id, items: [{ zone_id: zone, qty: 2 }], method: "card", buyer_phone: "99000003" },
+    });
+    const paid = await call(app, "POST", `/kiosk/orders/${order.json.data.order_id}/card-result`, { kiosk: true, body: { approved: true } });
+    const tickets = paid.json.data.tickets as { code: string; number: string }[];
+    for (const t of tickets) {
+      assert.match(t.number, /^\d{3,}$/);
+      assert.equal(Number(t.number), (await ticketRow(t.code)).day_no);
+    }
+    // Polling the order again returns the same numbers, not new ones.
+    const again = await call(app, "GET", `/kiosk/orders/${order.json.data.order_id}/status`, { kiosk: true });
+    assert.deepEqual(
+      (again.json.data.tickets as { code: string; number: string }[]).map((t) => t.number).sort(),
+      tickets.map((t) => t.number).sort(),
+    );
+  });
+
+  it("numbers QPay sales too", async () => {
+    const rink = await createRink();
+    const order = await call(app, "POST", "/kiosk/orders", {
+      kiosk: true,
+      body: { event_id: rink.id, items: [{ zone_id: rink.sizes[0].zone_id, qty: 1 }], method: "qpay", buyer_phone: "99000004" },
+    });
+    const { rows } = await env.sql.query(`SELECT qpay_invoice_id FROM public.venue_orders WHERE id = $1`, [order.json.data.order_id]);
+    env.qpay.pay(rows[0].qpay_invoice_id);
+    const status = await call(app, "GET", `/kiosk/orders/${order.json.data.order_id}/status`, { kiosk: true });
+    assert.equal(status.json.data.status, "paid");
+    assert.match(status.json.data.tickets[0].number, /^\d{3,}$/);
+  });
+
+  it("never gives two tickets the same number when sales land together", async () => {
+    const rink = await createRink({ sizes: [{ size: "38", count: 40, price: 15000 }] });
+    const codes = (await Promise.all(Array.from({ length: 12 }, (_, i) => buy(rink, "38", 2, `9900${String(i).padStart(4, "0")}`)))).flat();
+    const nums = await Promise.all(codes.map(async (c) => (await ticketRow(c)).day_no as number));
+    assert.equal(new Set(nums).size, codes.length, `duplicate numbers: ${nums.join(",")}`);
+    const { rows } = await env.sql.query(
+      `SELECT day_no, count(*)::int n FROM public.venue_tickets t
+         JOIN public.venue_orders o ON o.id = t.order_id
+        WHERE t.day_no IS NOT NULL AND (o.paid_at AT TIME ZONE 'Asia/Ulaanbaatar')::date = $1::date
+        GROUP BY day_no HAVING count(*) > 1`,
+      [await ubToday()],
+    );
+    assert.deepEqual(rows, [], "a number used twice today");
+  });
+
+  it("starts again from 1 on a new day", async () => {
+    // Yesterday's counter does not carry over: today's has its own row.
+    const today = await ubToday();
+    await env.sql.query(
+      `INSERT INTO public.rink_day_counters (day, last) VALUES ($1::date - 1, 500) ON CONFLICT (day) DO NOTHING`,
+      [today],
+    );
+    const before = await counter();
+    const rink = await createRink();
+    const [c] = await buy(rink, "38");
+    assert.equal((await ticketRow(c)).day_no, before + 1);
+    assert.ok(before + 1 < 500);
+  });
+
+  it("finds the skater by number on the scanner and keeps the SMS on their phone", async () => {
+    const rink = await createRink();
+    const [code] = await buy(rink, "38", 1, "88001122");
+    const started = await scan(code);
+    const t = started.json.data.ticket;
+    assert.equal(Number(t.number), (await ticketRow(code)).day_no);
+    await shiftSession(code, 112, 8);
+    const { lines } = await captureLogs(() =>
+      call(app, "POST", "/internal/rink/tick", { headers: { "x-internal-secret": INTERNAL_SECRET } }),
+    );
+    const sms = lines.filter((l) => l.startsWith("[sms:dev]") && l.includes("to=88001122"));
+    assert.equal(sms.length, 1, "no reminder SMS to the buyer");
+    assert.match(sms[0], /8 минут үлдлээ/);
   });
 });
 
@@ -476,7 +582,8 @@ describe("scanning", () => {
     const t = first.json.data.ticket;
     assert.equal(t.status, "active");
     assert.equal(t.size, "38");
-    assert.equal(t.phone_masked, "99***234");
+    assert.match(t.number, /^\d{3}$/);
+    assert.ok(!("phone_masked" in t), "the scanner page gets no phone");
     const mins = (new Date(t.ends_at).getTime() - new Date(t.started_at).getTime()) / 60000;
     assert.equal(mins, 120);
     assert.equal(t.remaining_minutes, 120);
@@ -929,7 +1036,7 @@ describe("who scanned", () => {
 });
 
 describe("LED board", () => {
-  it("shows only skaters on the ice, soonest first, with masked phones", async () => {
+  it("shows only skaters on the ice, soonest first, by their day number", async () => {
     const rink = await createRink({ sizes: [{ size: "38", count: 10 }] });
     const [onTime, warn, late, done, notStarted] = await Promise.all([
       buy(rink, "38", 1, "99110001"),
@@ -945,21 +1052,24 @@ describe("LED board", () => {
     await shiftSession(done, 60, 60);
     await scan(done);
 
+    const label = async (c: string) => String((await ticketRow(c)).day_no).padStart(3, "0");
+    const mine = new Set([await label(onTime), await label(warn), await label(late), await label(done), await label(notStarted)]);
     const res = await call(app, "GET", "/scanner/board", { token: scanner.token });
-    const rows = (res.json.data.rows as { phone_masked: string; status: string; remaining_minutes: number }[]).filter((r) =>
-      r.phone_masked.startsWith("99***00"),
+    const rows = (res.json.data.rows as { number: string; status: string; remaining_minutes: number }[]).filter((r) =>
+      mine.has(r.number),
     );
     assert.deepEqual(
-      rows.map((r) => [r.phone_masked, r.status, r.remaining_minutes]),
+      rows.map((r) => [r.number, r.status, r.remaining_minutes]),
       [
-        ["99***003", "late", -7],
-        ["99***002", "warning", 4],
-        ["99***001", "on_time", 90],
+        [await label(late), "late", -7],
+        [await label(warn), "warning", 4],
+        [await label(onTime), "on_time", 90],
       ],
     );
     const raw = JSON.stringify(res.json);
+    assert.ok(!raw.includes("phone"), "the board carries a phone field");
     for (const n of ["99110001", "99110002", "99110003", "99110004", "99110005"]) {
-      assert.ok(!raw.includes(n), `full phone ${n} on the board`);
+      assert.ok(!raw.includes(n) && !raw.includes(`99***${n.slice(5)}`), `phone ${n} on the board`);
     }
     assert.ok(notStarted);
   });
@@ -1077,6 +1187,38 @@ describe("admin live view", () => {
     assert.ok(d.totals.overtime_paid_cash >= 9000);
     assert.ok(d.totals.overtime_paid_qpay >= 12000);
     assert.ok(d.totals.sold_today >= 4);
+    assert.equal(d.active.find((s: { code: string }) => s.code === onIce).payment_method, "card");
+  });
+
+  it("splits today's ticket sales into QPay and card", async () => {
+    const before = (await call(app, "GET", "/admin/rink/live", { token: admin.token })).json.data.totals;
+    const rink = await createRink({ sizes: [{ size: "38", count: 10, price: 15000 }, { size: "40", count: 10, price: 20000 }] });
+    await buy(rink, "38", 2, "95100001");
+    const order = await call(app, "POST", "/kiosk/orders", {
+      kiosk: true,
+      body: { event_id: rink.id, items: [{ zone_id: rink.sizes[1].zone_id, qty: 1 }], method: "qpay", buyer_phone: "95100002" },
+    });
+    const { rows } = await env.sql.query(`SELECT qpay_invoice_id FROM public.venue_orders WHERE id = $1`, [order.json.data.order_id]);
+    env.qpay.pay(rows[0].qpay_invoice_id);
+    const paid = await call(app, "GET", `/kiosk/orders/${order.json.data.order_id}/status`, { kiosk: true });
+    const qpayCode = paid.json.data.tickets[0].code as string;
+    // An unpaid QPay order counts nowhere.
+    await call(app, "POST", "/kiosk/orders", {
+      kiosk: true,
+      body: { event_id: rink.id, items: [{ zone_id: rink.sizes[0].zone_id, qty: 1 }], method: "qpay", buyer_phone: "95100003" },
+    });
+
+    const live = await call(app, "GET", "/admin/rink/live", { token: admin.token });
+    const t = live.json.data.totals;
+    assert.equal(t.sales.card.count - before.sales.card.count, 2);
+    assert.equal(t.sales.card.amount - before.sales.card.amount, 30000);
+    assert.equal(t.sales.qpay.count - before.sales.qpay.count, 1);
+    assert.equal(t.sales.qpay.amount - before.sales.qpay.amount, 20000);
+    assert.equal(t.sold_today - before.sold_today, 3);
+
+    await scan(qpayCode);
+    const after = await call(app, "GET", "/admin/rink/live", { token: admin.token });
+    assert.equal(after.json.data.active.find((s: { code: string }) => s.code === qpayCode).payment_method, "qpay");
   });
 });
 
@@ -1119,6 +1261,7 @@ describe("match tickets are unchanged", () => {
     );
     assert.equal(job?.kind, "event");
     assert.equal(job?.buyer_phone_masked, null);
+    assert.equal((await ticketRow(code)).day_no, null, "a match ticket got a rink number");
   });
 
   it("keeps normal users and admins logging in with their own roles", async () => {

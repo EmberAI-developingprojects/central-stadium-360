@@ -103,8 +103,8 @@ class S {
 
   String get phoneTitle => _t('Утасны дугаараа оруулна уу', 'Enter your phone number');
   String get phoneHint => _t(
-        'Цаг дуусахаас 10 минутын өмнө SMS ирнэ. LED дэлгэц дээр дугаараараа өөрийгөө харна.',
-        'You get an SMS 10 minutes before your time ends, and find yourself on the LED board by your number.',
+        'Цаг дуусахаас 10 минутын өмнө SMS ирнэ. LED дэлгэц дээр тасалбар дээрх дугаараараа үлдсэн цагаа харна.',
+        'You get an SMS 10 minutes before your time ends. Find your time left on the LED board by the number on your ticket.',
       );
   String get phoneLabel => _t('Утас', 'Phone');
   String get skatesLabel => _t('Гутал', 'Skates');
@@ -183,6 +183,9 @@ class S {
   String get yourTicket => _t('Таны тасалбар', 'Your ticket');
   String get showAtGate => _t('Хаалган дээр энэ QR-ийг үзүүлнэ үү', 'Show this QR at the gate');
   String ticketIndex(int i, int n) => _t('Тасалбар $i/$n', 'Ticket $i of $n');
+  String get rinkNumberLabel => _t('ТАНЫ ДУГААР', 'YOUR NUMBER');
+  String get rinkNumberHint =>
+      _t('LED дэлгэц дээр энэ дугаараараа үлдсэн цагаа харна', 'Find your time left on the LED board by this number');
   String get ebarimtTitle => _t('И-Баримт', 'И-Баримт fiscal receipt');
   String get ebarimtSub => _t('НӨАТ-ын баримтыг утсаараа уншуулна уу', 'Scan the fiscal receipt with your phone');
   String get lotteryLabel => _t('Сугалааны дугаар', 'Lottery number');

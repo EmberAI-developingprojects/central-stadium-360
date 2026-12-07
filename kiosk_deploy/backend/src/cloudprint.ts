@@ -14,6 +14,8 @@ interface CloudOrderItem {
 interface CloudTicket {
     code?: string;
     zone_name_mn?: string;
+    /** Rink: the day's short number ("007"), printed big on the slip. */
+    number?: string | null;
 }
 interface CloudOrder {
     order_id?: string | number;
@@ -207,7 +209,7 @@ export function startCloudPrintPoller(print: typeof printDocument = printDocumen
                         rink: order.kind === 'rink'
                             ? {
                                 durationMinutes: order.rink_duration_minutes ?? 0,
-                                phoneMasked: order.buyer_phone_masked ?? null,
+                                number: tk.number ?? null,
                             }
                             : undefined,
                     }));

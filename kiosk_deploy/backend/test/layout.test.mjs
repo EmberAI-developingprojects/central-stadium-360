@@ -18,28 +18,37 @@ const base = {
 const kv = (spec) => Object.fromEntries(spec.blocks.filter((b) => b.type === 'kv').map((b) => [b.k, b.v]));
 const texts = (spec) => spec.blocks.filter((b) => b.type === 'text').map((b) => b.text);
 
-test('a rink slip shows size, duration and the masked phone, not a match date', () => {
-    const spec = ticketSpec({ ...base, rink: { durationMinutes: 120, phoneMasked: '99***234' } });
+test('a rink slip shows the day number big, size and duration, and no phone', () => {
+    const spec = ticketSpec({ ...base, rink: { durationMinutes: 120, number: '007' } });
     const rows = kv(spec);
     assert.equal(rows['Гутлын размер'], '38');
     assert.equal(rows['Гулгах хугацаа'], '2 цаг');
-    assert.equal(rows['Утас'], '99***234');
+    assert.equal(rows['Утас'], undefined);
     assert.equal(rows['Тоглолтын огноо'], undefined);
     assert.equal(rows['Бүс'], undefined);
+    const num = spec.blocks.find((b) => b.type === 'text' && b.text === '007');
+    assert.ok(num, 'no number on the slip');
+    assert.equal(num.size, 'xxl');
+    assert.equal(num.bold, true);
+    // The number comes before the details, right under the heading.
+    const idx = (pred) => spec.blocks.findIndex(pred);
+    assert.ok(idx((b) => b.text === '007') < idx((b) => b.type === 'kv'));
     assert.ok(texts(spec).includes('МӨСӨН ГУЛГУУРЫН ТАСАЛБАР'));
     assert.ok(texts(spec).some((t) => t.includes('уншуулснаас эхэлнэ')));
+    assert.ok(!JSON.stringify(spec).match(/\d{2}\*{3}\d{3}/), 'a masked phone on the slip');
     const qr = spec.blocks.find((b) => b.type === 'qr');
     assert.equal(qr.data, base.qrData);
 });
 
-test('a rink slip handles odd durations and a missing phone', () => {
-    const rows = kv(ticketSpec({ ...base, rink: { durationMinutes: 90, phoneMasked: null } }));
+test('a rink slip without a number (sold before numbers) still prints', () => {
+    const spec = ticketSpec({ ...base, rink: { durationMinutes: 90, number: null } });
+    const rows = kv(spec);
     assert.equal(rows['Гулгах хугацаа'], '90 минут');
-    assert.equal(rows['Утас'], undefined);
+    assert.ok(!texts(spec).includes('ТАНЫ ДУГААР'));
 });
 
 test('the compact rink slip drops price and purchase time (the receipt repeats them)', () => {
-    const rows = kv(ticketSpec({ ...base, compact: true, rink: { durationMinutes: 60, phoneMasked: '88***233' } }));
+    const rows = kv(ticketSpec({ ...base, compact: true, rink: { durationMinutes: 60, number: '123' } }));
     assert.equal(rows['Үнэ'], undefined);
     assert.equal(rows['Худалдан авсан'], undefined);
     assert.equal(rows['Гулгах хугацаа'], '1 цаг');

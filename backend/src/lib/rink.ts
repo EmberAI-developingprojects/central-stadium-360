@@ -40,6 +40,8 @@ type TicketRow = {
   code: string;
   status: VenueTicketStatus;
   zone_id: string;
+  day_no: number | null;
+  payment_method: "qpay" | "card" | null;
   started_at: string | null;
   ends_at: string | null;
   ended_at: string | null;
@@ -69,7 +71,7 @@ export const staffNameSql = (alias: string) =>
   `coalesce(nullif(trim(${alias}.full_name), ''), nullif(${alias}.phone, ''), ${alias}.email)`;
 
 const TICKET_SQL = `
-  SELECT t.id, t.code, t.status, t.zone_id, t.started_at, t.ends_at, t.ended_at,
+  SELECT t.id, t.code, t.status, t.zone_id, t.day_no, o.payment_method, t.started_at, t.ends_at, t.ended_at,
          t.overtime_minutes, t.overtime_amount, t.overtime_paid_via, t.overtime_paid_at,
          t.overtime_invoice_id, t.overtime_qr_text,
          o.buyer_phone, o.paid_at,
@@ -118,12 +120,57 @@ export function maskPhone(raw: string | null | undefined): string | null {
   return `${d.slice(0, 2)}${"*".repeat(d.length - 6)}${d.slice(-4)}`;
 }
 
+/** 7 → "007": the day's ticket number as printed and shown on the board. */
+export function dayNumberLabel(n: number | null | undefined): string | null {
+  if (n == null || !Number.isInteger(n) || n < 1) return null;
+  return String(n).padStart(3, "0");
+}
+
+/**
+ * Hands the order's rink tickets the day's next numbers (1, 2, 3… from the
+ * start of each Ulaanbaatar day). Not a rink order, or already numbered:
+ * nothing changes. Returns every numbered ticket of the order by code.
+ */
+export async function numberRinkTickets(orderId: string): Promise<Map<string, number>> {
+  const d = db();
+  const out = new Map<string, number>();
+  if (!d) return out;
+  await d.transaction(async (c) => {
+    const { rows } = await c.query<{ id: string; code: string; day_no: number | null }>(
+      `SELECT t.id, t.code, t.day_no
+         FROM public.venue_tickets t
+         JOIN public.venue_orders o ON o.id = t.order_id
+         JOIN public.events e ON e.id = o.event_id
+        WHERE t.order_id = $1 AND e.kind = 'rink'
+        ORDER BY t.created_at, t.code
+        FOR UPDATE OF t`,
+      [orderId],
+    );
+    const fresh = rows.filter((r) => r.day_no == null);
+    for (const r of rows) if (r.day_no != null) out.set(r.code, r.day_no);
+    if (fresh.length === 0) return;
+    const { rows: counter } = await c.query<{ last: number }>(
+      `INSERT INTO public.rink_day_counters (day, last)
+       VALUES ((now() AT TIME ZONE '${UB}')::date, $1)
+       ON CONFLICT (day) DO UPDATE SET last = public.rink_day_counters.last + excluded.last
+       RETURNING last`,
+      [fresh.length],
+    );
+    let next = counter[0].last - fresh.length + 1;
+    for (const r of fresh) {
+      await c.query(`UPDATE public.venue_tickets SET day_no = $2 WHERE id = $1`, [r.id, next]);
+      out.set(r.code, next++);
+    }
+  });
+  return out;
+}
+
 function toView(r: TicketRow): RinkTicketView {
   return {
     code: r.code,
+    number: dayNumberLabel(r.day_no),
     status: r.status,
     size: r.size,
-    phone_masked: maskPhone(r.buyer_phone),
     event_title: r.title,
     duration_minutes: r.duration_minutes ?? 0,
     started_at: iso(r.started_at),
@@ -470,7 +517,7 @@ export async function rinkBoard(): Promise<VenueResult<RinkBoard>> {
       rows: rows.map((r) => {
         const remaining = remainingMinutes(r.ends_at!, now);
         return {
-          phone_masked: maskPhone(r.buyer_phone) ?? "—",
+          number: dayNumberLabel(r.day_no) ?? "—",
           size: r.size,
           ends_at: iso(r.ends_at)!,
           remaining_minutes: remaining,
@@ -760,20 +807,36 @@ export async function rinkLive(): Promise<VenueResult<AdminRinkLive>> {
              OR (t.status = 'done' AND (t.ended_at AT TIME ZONE '${UB}')::date = (now() AT TIME ZONE '${UB}')::date))
       ORDER BY t.ends_at ASC NULLS LAST, t.code ASC`,
   );
+  // Today's sales by how the ticket was paid for at the kiosk.
   const { rows: totals } = await d.query<{
     sold_today: number;
+    qpay_count: number;
+    card_count: number;
+    qpay_amount: number;
+    card_amount: number;
     now: string;
   }>(
-    `SELECT count(*)::int AS sold_today, now() AS now
-       FROM public.venue_tickets t
-       JOIN public.venue_orders o ON o.id = t.order_id
-       JOIN public.events e ON e.id = o.event_id
-      WHERE e.kind = 'rink' AND t.status <> 'void'
-        AND (o.paid_at AT TIME ZONE '${UB}')::date = (now() AT TIME ZONE '${UB}')::date`,
+    `WITH o AS (
+       SELECT o.id, o.payment_method, o.total
+         FROM public.venue_orders o
+         JOIN public.events e ON e.id = o.event_id
+        WHERE e.kind = 'rink' AND o.status = 'paid'
+          AND (o.paid_at AT TIME ZONE '${UB}')::date = (now() AT TIME ZONE '${UB}')::date
+     ), t AS (
+       SELECT o.payment_method FROM public.venue_tickets t JOIN o ON o.id = t.order_id
+        WHERE t.status <> 'void'
+     )
+     SELECT (SELECT count(*) FROM t)::int AS sold_today,
+            (SELECT count(*) FROM t WHERE payment_method = 'qpay')::int AS qpay_count,
+            (SELECT count(*) FROM t WHERE payment_method = 'card')::int AS card_count,
+            (SELECT coalesce(sum(total), 0) FROM o WHERE payment_method = 'qpay')::int AS qpay_amount,
+            (SELECT coalesce(sum(total), 0) FROM o WHERE payment_method = 'card')::int AS card_amount,
+            now() AS now`,
   );
   const session = (r: TicketRow): AdminRinkSession => ({
     ...toView(r),
     phone: r.buyer_phone,
+    payment_method: r.payment_method,
     paid_at: iso(r.paid_at),
     started_by_name: r.started_by_name,
     ended_by_name: r.ended_by_name,
@@ -799,6 +862,10 @@ export async function rinkLive(): Promise<VenueResult<AdminRinkLive>> {
       done_today: doneToday,
       totals: {
         sold_today: totals[0].sold_today,
+        sales: {
+          qpay: { count: totals[0].qpay_count, amount: totals[0].qpay_amount },
+          card: { count: totals[0].card_count, amount: totals[0].card_amount },
+        },
         on_ice: active.length,
         overdue: overdue.length,
         overtime_paid_qpay: paid("qpay"),

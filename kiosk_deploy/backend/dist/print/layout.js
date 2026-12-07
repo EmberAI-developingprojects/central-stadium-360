@@ -68,12 +68,12 @@ function rinkTicketSpec(t, rink) {
         { type: 'text', text: t.venue, align: 'center', size: 'lg', bold: true },
         { type: 'text', text: 'МӨСӨН ГУЛГУУРЫН ТАСАЛБАР', align: 'center', size: 'sm' },
         { type: 'rule' },
-        { type: 'kv', k: 'Гутлын размер', v: t.zone },
-        { type: 'kv', k: 'Гулгах хугацаа', v: rinkDuration(rink.durationMinutes) },
-        { type: 'kv', k: 'Тасалбар', v: t.seq ?? `${t.quantity} ширхэг` },
     ];
-    if (rink.phoneMasked)
-        blocks.push({ type: 'kv', k: 'Утас', v: rink.phoneMasked });
+    if (rink.number) {
+        // The number is what the skater looks for on the LED board: big, first.
+        blocks.push({ type: 'text', text: 'ТАНЫ ДУГААР', align: 'center', size: 'sm', bold: true }, { type: 'text', text: rink.number, align: 'center', size: 'xxl', bold: true }, { type: 'text', text: 'LED дэлгэцээс энэ дугаараар цагаа харна.', align: 'center', size: 'sm' }, { type: 'rule' });
+    }
+    blocks.push({ type: 'kv', k: 'Гутлын размер', v: t.zone }, { type: 'kv', k: 'Гулгах хугацаа', v: rinkDuration(rink.durationMinutes) }, { type: 'kv', k: 'Тасалбар', v: t.seq ?? `${t.quantity} ширхэг` });
     if (t.price != null && !t.compact)
         blocks.push({ type: 'kv', k: 'Үнэ', v: mnt(t.price) });
     if (t.purchasedAt && !t.compact)

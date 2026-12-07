@@ -86,15 +86,21 @@ class KioskTicket {
   final String code;
   final String zoneNameMn;
   final String zoneNameEn;
+
+  /// Ice rink: the day's short number ("007") the skater finds on the LED
+  /// board. Null for match tickets.
+  final String? number;
   const KioskTicket({
     required this.code,
     required this.zoneNameMn,
     required this.zoneNameEn,
+    this.number,
   });
   factory KioskTicket.fromJson(Map<String, dynamic> j) => KioskTicket(
         code: (j['code'] ?? '') as String,
         zoneNameMn: (j['zone_name_mn'] ?? '') as String,
         zoneNameEn: (j['zone_name_en'] ?? '') as String,
+        number: j['number'] is String && (j['number'] as String).isNotEmpty ? j['number'] as String : null,
       );
   String zoneName(Lang lang) => lang == Lang.mn ? zoneNameMn : zoneNameEn;
 }

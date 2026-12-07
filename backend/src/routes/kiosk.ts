@@ -22,7 +22,7 @@ import {
   verifyTicketSignature,
 } from "../lib/qpay-signature";
 import { withChannelFallback } from "../lib/event-channels";
-import { expireStaleRinkTickets, maskPhone } from "../lib/rink";
+import { dayNumberLabel, expireStaleRinkTickets } from "../lib/rink";
 
 const kiosk = new Hono<KioskEnv>();
 
@@ -192,11 +192,11 @@ kiosk.get("/print-jobs", async (c) => {
     );
   }
 
-  const byOrder = new Map<string, { code: string; zone_id: string }[]>();
+  const byOrder = new Map<string, { code: string; zone_id: string; day_no: number | null }[]>();
   if (orders.length > 0) {
     const { data: tix, error: tErr } = await admin
       .from("venue_tickets")
-      .select("order_id,code,zone_id")
+      .select("order_id,code,zone_id,day_no")
       .in(
         "order_id",
         orders.map((o) => o.id),
@@ -209,9 +209,11 @@ kiosk.get("/print-jobs", async (c) => {
       order_id: string;
       code: string;
       zone_id: string;
+      day_no: number | null;
     }[]) {
       const list = byOrder.get(t.order_id) ?? [];
-      list.push({ code: t.code, zone_id: t.zone_id });
+      list.push({ code: t.code, zone_id: t.zone_id, day_no: t.day_no });
+      list.sort((x, y) => (x.day_no ?? 0) - (y.day_no ?? 0));
       byOrder.set(t.order_id, list);
     }
   }
@@ -240,15 +242,16 @@ kiosk.get("/print-jobs", async (c) => {
         o.ebarimt_city_tax == null ? null : Number(o.ebarimt_city_tax),
       // Present only on B2B sales; the bridge prints a Худ.авагч ТТД row.
       ebarimt_customer_tin: o.ebarimt_customer_tin,
-      // Rink: the slip shows the skating time and the buyer's masked phone,
-      // which is how they find themselves on the LED board.
+      // Rink: the slip shows the skating time and the ticket's day number,
+      // which is how the skater finds themselves on the LED board. The phone
+      // is for the SMS only and is never printed.
       kind: o.events?.kind ?? "event",
       rink_duration_minutes: o.events?.rink_duration_minutes ?? null,
-      buyer_phone_masked:
-        o.events?.kind === "rink" ? maskPhone(o.buyer_phone) : null,
+      buyer_phone_masked: null,
       tickets: (byOrder.get(o.id) ?? []).map((t) => ({
         code: t.code,
         zone_name_mn: zoneName.get(t.zone_id) ?? "",
+        number: dayNumberLabel(t.day_no),
       })),
     };
   });

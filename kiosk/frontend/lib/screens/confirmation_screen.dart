@@ -401,8 +401,24 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
     // A rink ticket's "zone" is a skate size.
     String label(KioskTicket t) =>
         widget.order.event.isRink ? s.sizeLabel(t.zoneNameMn) : t.zoneName(lang);
+    final number = widget.order.event.isRink ? t.number : null;
     return Column(
       children: [
+        if (number != null) ...[
+          Text(s.rinkNumberLabel, style: KioskText.label.copyWith(color: AppColors.accent)),
+          const SizedBox(height: 4),
+          Text(number,
+              style: KioskText.title.copyWith(
+                  fontSize: 88,
+                  height: 1.0,
+                  fontWeight: FontWeight.w800,
+                  fontFeatures: const [FontFeature.tabularFigures()])),
+          const SizedBox(height: 6),
+          Text(s.rinkNumberHint,
+              textAlign: TextAlign.center,
+              style: KioskText.body.copyWith(fontSize: 15, color: AppColors.muted)),
+          const SizedBox(height: 18),
+        ],
         Center(child: QrView(data: t.code, size: 240)),
         const SizedBox(height: 12),
         Text(

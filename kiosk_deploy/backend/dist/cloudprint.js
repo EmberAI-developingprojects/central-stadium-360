@@ -156,7 +156,7 @@ export function startCloudPrintPoller(print = printDocument) {
                         rink: order.kind === 'rink'
                             ? {
                                 durationMinutes: order.rink_duration_minutes ?? 0,
-                                phoneMasked: order.buyer_phone_masked ?? null,
+                                number: tk.number ?? null,
                             }
                             : undefined,
                     }));

@@ -238,8 +238,8 @@ export default function RinkScan() {
             </div>
             {ticket && (
               <dl className="grid grid-cols-2 gap-x-4 gap-y-2 px-5 py-4 text-[14px] m-0">
-                <dt className="text-zinc-500">Утас</dt>
-                <dd className="m-0 font-semibold">{ticket.phone_masked ?? "—"}</dd>
+                <dt className="text-zinc-500">Дугаар</dt>
+                <dd className="m-0 text-[20px] font-extrabold leading-none tabular-nums">{ticket.number ?? "—"}</dd>
                 <dt className="text-zinc-500">Гутал</dt>
                 <dd className="m-0 font-semibold">{ticket.size}</dd>
                 <dt className="text-zinc-500">Эхэлсэн</dt>
