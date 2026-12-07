@@ -711,6 +711,8 @@ export interface RinkSize {
 export interface AdminRink {
   id: string;
   title: string;
+  /** Kiosk banner picture, or null for the plain fallback. */
+  image: string | null;
   duration_minutes: number;
   overtime_per_minute: number;
   on_sale: boolean;
@@ -720,6 +722,8 @@ export interface AdminRink {
 
 export interface AdminRinkInput {
   title: string;
+  /** Left out keeps the picture; an empty string removes it. */
+  image?: string;
   duration_minutes: number;
   overtime_per_minute: number;
   on_sale?: boolean;

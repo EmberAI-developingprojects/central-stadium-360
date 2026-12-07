@@ -562,6 +562,7 @@ export async function sendRinkReminders(): Promise<{ sent: number; failed: numbe
 type RinkEventRow = {
   id: string;
   title: string;
+  image: string | null;
   duration_minutes: number;
   overtime_per_minute: number;
   on_sale: boolean;
@@ -585,6 +586,7 @@ function toAdminRink(e: RinkEventRow, zones: ZoneRow[]): AdminRink {
   return {
     id: e.id,
     title: e.title,
+    image: e.image || null,
     duration_minutes: e.duration_minutes,
     overtime_per_minute: e.overtime_per_minute,
     on_sale: e.on_sale,
@@ -603,7 +605,7 @@ function toAdminRink(e: RinkEventRow, zones: ZoneRow[]): AdminRink {
   };
 }
 
-const RINK_EVENT_COLS = `id, title, rink_duration_minutes AS duration_minutes,
+const RINK_EVENT_COLS = `id, title, coalesce(nullif(image, ''), thumbnail_url) AS image, rink_duration_minutes AS duration_minutes,
   rink_overtime_per_minute AS overtime_per_minute, show_on_kiosk AS on_sale, created_at`;
 
 export async function listRinks(): Promise<VenueResult<AdminRink[]>> {
@@ -700,10 +702,10 @@ export async function createRink(input: AdminRinkInput): Promise<VenueResult<Adm
     const { rows } = await c.query<{ id: string }>(
       `INSERT INTO public.events
          (title, kind, status, start_time, price, rink_duration_minutes, rink_overtime_per_minute,
-          show_on_web, show_on_kiosk)
-       VALUES ($1, 'rink', 'upcoming', now(), $2, $3, $4, false, $5)
+          show_on_web, show_on_kiosk, image, thumbnail_url)
+       VALUES ($1, 'rink', 'upcoming', now(), $2, $3, $4, false, $5, $6, $6)
        RETURNING id`,
-      [input.title.trim(), lowestPrice(input.sizes), input.duration_minutes, input.overtime_per_minute, input.on_sale ?? true],
+      [input.title.trim(), lowestPrice(input.sizes), input.duration_minutes, input.overtime_per_minute, input.on_sale ?? true, input.image?.trim() || null],
     );
     await syncSizes(c, rows[0].id, input.sizes);
     return rows[0].id;
@@ -723,9 +725,11 @@ export async function updateRink(
     const { rowCount } = await c.query(
       `UPDATE public.events
           SET title = $2, price = $3, rink_duration_minutes = $4, rink_overtime_per_minute = $5,
-              show_on_kiosk = coalesce($6, show_on_kiosk)
+              show_on_kiosk = coalesce($6, show_on_kiosk),
+              image = CASE WHEN $7::text IS NULL THEN image ELSE nullif($7, '') END,
+              thumbnail_url = CASE WHEN $7::text IS NULL THEN thumbnail_url ELSE nullif($7, '') END
         WHERE id = $1 AND kind = 'rink'`,
-      [id, input.title.trim(), lowestPrice(input.sizes), input.duration_minutes, input.overtime_per_minute, input.on_sale ?? null],
+      [id, input.title.trim(), lowestPrice(input.sizes), input.duration_minutes, input.overtime_per_minute, input.on_sale ?? null, input.image === undefined ? null : input.image.trim()],
     );
     if (!rowCount) return "not_found";
     const sizeErr = await syncSizes(c, id, input.sizes);

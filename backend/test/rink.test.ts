@@ -278,6 +278,39 @@ describe("admin rink setup", () => {
     }
   });
 
+  it("keeps a kiosk banner picture, keeps it when left out, and removes it on empty", async () => {
+    const body = (image?: string) => ({
+      title: "Зурагтай",
+      duration_minutes: 60,
+      overtime_per_minute: 3000,
+      sizes: [{ size: "38", price: 15000, count: 3 }],
+      ...(image === undefined ? {} : { image }),
+    });
+    const url = "https://storage.googleapis.com/stadium360-event-images/rink.jpg";
+    const made = await call(app, "POST", "/admin/rink", { token: admin.token, body: body(url) });
+    assert.equal(made.status, 200, JSON.stringify(made.json));
+    const id = made.json.data.id as string;
+    assert.equal(made.json.data.image, url);
+
+    const kioskImage = async () => {
+      const k = await call(app, "GET", "/kiosk/events", { kiosk: true });
+      const e = (k.json.data as { id: string; image: string | null; thumbnail_url: string | null }[]).find((x) => x.id === id)!;
+      return [e.image, e.thumbnail_url];
+    };
+    assert.deepEqual(await kioskImage(), [url, url]);
+
+    const kept = await call(app, "PUT", `/admin/rink/${id}`, { token: admin.token, body: body() });
+    assert.equal(kept.json.data.image, url, "an older admin page dropped the picture");
+    const gone = await call(app, "PUT", `/admin/rink/${id}`, { token: admin.token, body: body("") });
+    assert.equal(gone.json.data.image, null);
+    assert.deepEqual(await kioskImage(), [null, null]);
+
+    for (const bad of ["javascript:alert(1)", "data:image/png;base64,AAAA"]) {
+      const res = await call(app, "PUT", `/admin/rink/${id}`, { token: admin.token, body: body(bad) });
+      assert.equal(res.status, 400, bad);
+    }
+  });
+
   it("a single price from an older admin page applies to every size; refuses to shrink below pairs out, and soft-removes sizes", async () => {
     const rink = await createRink();
     await buy(rink, "40", 2);

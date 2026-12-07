@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Columns, FormBar, INPUT_CLS, NumberField, NumberInput, PageHeader, Section, TextField, Toggle } from "../components/Form";
+import { Columns, FormBar, ImageField, INPUT_CLS, NumberField, NumberInput, PageHeader, Section, TextField, Toggle } from "../components/Form";
 import { Stats } from "../components/Stats";
 import { Link } from "react-router-dom";
 import type { AdminRink, AdminRinkInput, AdminRinkLive, AdminRinkSession } from "@cs360/shared";
@@ -36,6 +36,7 @@ const ERRORS: Record<string, string> = {
 type SizeRow = { size: string; price: string; count: string };
 type Form = {
   title: string;
+  image: string;
   duration: string;
   overtime: string;
   on_sale: boolean;
@@ -44,6 +45,7 @@ type Form = {
 
 const EMPTY_FORM: Form = {
   title: "Мөсөн гулгуур",
+  image: "",
   duration: "120",
   overtime: "3000",
   on_sale: true,
@@ -53,6 +55,7 @@ const EMPTY_FORM: Form = {
 function toForm(r: AdminRink): Form {
   return {
     title: r.title,
+    image: r.image ?? "",
     duration: String(r.duration_minutes),
     overtime: String(r.overtime_per_minute),
     on_sale: r.on_sale,
@@ -74,7 +77,7 @@ function toInput(f: Form): AdminRinkInput | string {
   if (sizes.some((s) => !s.size || Number.isNaN(s.count))) return "Размер бүрийн дугаар, тоог оруулна уу.";
   const unpriced = sizes.find((s) => Number.isNaN(s.price) || s.price < 1);
   if (unpriced) return `Размер ${unpriced.size}: үнийг оруулна уу.`;
-  return { title: f.title.trim(), duration_minutes: duration, overtime_per_minute: overtime, on_sale: f.on_sale, sizes };
+  return { title: f.title.trim(), image: f.image.trim(), duration_minutes: duration, overtime_per_minute: overtime, on_sale: f.on_sale, sizes };
 }
 
 function RinkSettings({ rink, onSaved }: { rink: AdminRink | null; onSaved: (r: AdminRink) => void }) {
@@ -115,6 +118,15 @@ function RinkSettings({ rink, onSaved }: { rink: AdminRink | null; onSaved: (r: 
           onChange={(v) => set("on_sale", v)}
         />
         <TextField label="Нэр" required value={form.title} onChange={(v) => set("title", v)} hint="Киоск болон тасалбар дээр харагдана." />
+        <ImageField
+          label="Kiosk-ийн баннер зураг"
+          hint="Kiosk-ийн нүүр болон мөсөн гулгуурын хуудасны дээд хэсэгт гарна. Хэвтээ зураг (жишээ нь 1920×720). Захууд нь бага зэрэг тайрагдаж болох тул гол хэсгийг голд нь байрлуулна. Оруулахгүй бол энгийн дэвсгэр гарна."
+          value={form.image}
+          onChange={(v) => set("image", v)}
+          ratio="3 / 1"
+          maxWidth={560}
+          disabled={busy}
+        />
       </Section>
 
       <Section title="Хугацаа">

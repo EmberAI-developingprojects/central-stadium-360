@@ -21,6 +21,12 @@ const rinkSchema = z.object({
   duration_minutes: z.number().int().min(1).max(1440),
   overtime_per_minute: z.number().int().min(0).max(1_000_000),
   on_sale: z.boolean().optional(),
+  image: z
+    .string()
+    .trim()
+    .max(2000)
+    .refine((v) => v === "" || /^https?:\/\//i.test(v), "image_url")
+    .optional(),
   sizes: z
     .array(
       z.object({

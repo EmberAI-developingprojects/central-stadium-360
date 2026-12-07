@@ -415,7 +415,10 @@ export function ImageField({
             <button type="button" className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS}`} disabled={busy} onClick={() => fileRef.current?.click()}>
               {uploading ? "Ачаалж байна…" : "Зураг солих"}
             </button>
-            <button type="button" className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS} ${ADMIN_BTN_DANGER_CLS}`} disabled={busy} onClick={() => onChange("")}>
+            <button type="button" className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS} ${ADMIN_BTN_DANGER_CLS}`} disabled={busy} onClick={() => {
+                setError("");
+                onChange("");
+              }}>
               Зураг хасах
             </button>
           </>
@@ -431,7 +434,10 @@ export function ImageField({
           className={`${INPUT_CLS} mt-2 max-w-[460px]`}
           placeholder="https://…"
           value={value}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => {
+            setError("");
+            onChange(e.target.value);
+          }}
           disabled={busy}
         />
       )}
