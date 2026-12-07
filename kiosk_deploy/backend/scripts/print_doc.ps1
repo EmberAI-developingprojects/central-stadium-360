@@ -44,6 +44,39 @@ public class RawPrn {
   [DllImport("winspool.Drv")] public static extern bool EndPagePrinter(IntPtr hPrinter);
   [DllImport("winspool.Drv", SetLastError=true)]
   public static extern bool WritePrinter(IntPtr hPrinter, byte[] pBytes, int dwCount, out int dwWritten);
+
+  // Assemble the whole ESC/POS raster payload: ESC @ followed by one GS v 0
+  // block per chunkRows band. This used to be a byte-at-a-time loop in
+  // PowerShell, which cost ~1.2s on a normal 130KB slip — about half the
+  // total print time — because each of 130,000 iterations went through the
+  // interpreter. The same work here is a few milliseconds, and this class is
+  // already being compiled for the winspool imports, so it is free.
+  public static byte[] BuildRaster(byte[] bits, int stride, int rows, int bytesPerRow,
+                                   bool invert, byte lastMask, int chunkRows) {
+    int blocks = (rows + chunkRows - 1) / chunkRows;
+    byte[] buf = new byte[2 + blocks * 8 + rows * bytesPerRow];
+    int o = 0;
+    buf[o++] = 0x1B; buf[o++] = 0x40;                       // ESC @  init
+    for (int y0 = 0; y0 < rows; y0 += chunkRows) {
+      int h = Math.Min(chunkRows, rows - y0);
+      buf[o++] = 0x1D; buf[o++] = 0x76; buf[o++] = 0x30; buf[o++] = 0x00;
+      buf[o++] = (byte)(bytesPerRow & 0xFF);
+      buf[o++] = (byte)((bytesPerRow >> 8) & 0xFF);
+      buf[o++] = (byte)(h & 0xFF);
+      buf[o++] = (byte)((h >> 8) & 0xFF);                   // GS v 0
+      for (int r = 0; r < h; r++) {
+        int off = (y0 + r) * stride;
+        int last = bytesPerRow - 1;
+        for (int b = 0; b < bytesPerRow; b++) {
+          byte v = bits[off + b];
+          if (invert) v = (byte)(v ^ 0xFF);
+          if (b == last) v = (byte)(v & lastMask);
+          buf[o++] = v;
+        }
+      }
+    }
+    return buf;
+  }
 }
 '@
 
@@ -224,26 +257,10 @@ if ($Mode -eq 'raw' -and -not $OutFile) {
     $lastValidBits = $bmp.Width - ($bytesPerRow - 1) * 8
     $lastMask = [byte]((0xFF -shl (8 - $lastValidBits)) -band 0xFF)
 
+    # ESC @ + the GS v 0 bands, built in one compiled call (see BuildRaster).
+    $raster = [RawPrn]::BuildRaster($rawBits, $stride, $rows, $bytesPerRow, $invert, $lastMask, 1024)
     $ms = New-Object System.IO.MemoryStream
-    $ms.Write([byte[]](0x1B, 0x40), 0, 2)                    # ESC @  init
-    $y0 = 0
-    while ($y0 -lt $rows) {
-      $h = [Math]::Min(1024, $rows - $y0)
-      $hdr = [byte[]](0x1D, 0x76, 0x30, 0x00,
-        ($bytesPerRow -band 0xFF), (($bytesPerRow -shr 8) -band 0xFF),
-        ($h -band 0xFF), (($h -shr 8) -band 0xFF))            # GS v 0
-      $ms.Write($hdr, 0, 8)
-      for ($r = 0; $r -lt $h; $r++) {
-        $off = ($y0 + $r) * $stride
-        for ($b = 0; $b -lt $bytesPerRow; $b++) {
-          $v = $rawBits[$off + $b]
-          if ($invert) { $v = $v -bxor 0xFF }
-          if ($b -eq ($bytesPerRow - 1)) { $v = $v -band $lastMask }
-          $ms.WriteByte([byte]$v)
-        }
-      }
-      $y0 += $h
-    }
+    $ms.Write($raster, 0, $raster.Length)
     # The cutter sits ~15-18mm PAST the print head, so the last printed rows
     # (the ticket code under the QR) can be guillotined off if we cut as soon
     # as the raster bytes finish. Feed the paper forward explicitly before the
