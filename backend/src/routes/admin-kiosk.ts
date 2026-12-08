@@ -740,7 +740,7 @@ adminKiosk.get("/scanned", async (c) => {
               t.ended_at AS returned_at, ${staffNameSql("ue")} AS returned_by_name,
               o.buyer_phone AS phone, t.status,
               t.overtime_minutes, t.overtime_amount, t.overtime_paid_via,
-              CASE WHEN t.overtime_paid_via = 'cash' THEN ${staffNameSql("up")} END AS settled_by_name
+              CASE WHEN t.overtime_paid_via IN ('cash', 'card') THEN ${staffNameSql("up")} END AS settled_by_name
          ${FROM}
         ORDER BY CASE WHEN e.kind = 'rink' THEN t.started_at ELSE t.used_at END DESC, t.code
         LIMIT $4 OFFSET $5`,

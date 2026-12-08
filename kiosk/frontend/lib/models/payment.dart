@@ -90,18 +90,33 @@ class KioskTicket {
   /// Ice rink: the day's short number ("007") the skater finds on the LED
   /// board. Null for match tickets.
   final String? number;
+
+  /// Ice rink: when the skating time ends (it starts at purchase).
+  final DateTime? endsAt;
   const KioskTicket({
     required this.code,
     required this.zoneNameMn,
     required this.zoneNameEn,
     this.number,
+    this.endsAt,
   });
   factory KioskTicket.fromJson(Map<String, dynamic> j) => KioskTicket(
         code: (j['code'] ?? '') as String,
         zoneNameMn: (j['zone_name_mn'] ?? '') as String,
         zoneNameEn: (j['zone_name_en'] ?? '') as String,
         number: j['number'] is String && (j['number'] as String).isNotEmpty ? j['number'] as String : null,
+        endsAt: j['ends_at'] is String ? DateTime.tryParse(j['ends_at'] as String) : null,
       );
+
+  /// [endsAt] as HH:MM in Ulaanbaatar (UTC+8, no daylight saving), whatever
+  /// the kiosk's own clock zone.
+  String? get endsAtClock {
+    final e = endsAt;
+    if (e == null) return null;
+    final ub = e.toUtc().add(const Duration(hours: 8));
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(ub.hour)}:${two(ub.minute)}';
+  }
   String zoneName(Lang lang) => lang == Lang.mn ? zoneNameMn : zoneNameEn;
 }
 

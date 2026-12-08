@@ -6,6 +6,7 @@ import type {
   AdminRinkLive,
   AdminRinkSession,
   RinkBoard,
+  RinkCashierLive,
   RinkOvertimeInvoice,
   RinkScanResult,
   RinkScanVerdict,
@@ -41,13 +42,13 @@ type TicketRow = {
   status: VenueTicketStatus;
   zone_id: string;
   day_no: number | null;
-  payment_method: "qpay" | "card" | null;
+  payment_method: "qpay" | "card" | "cash" | null;
   started_at: string | null;
   ends_at: string | null;
   ended_at: string | null;
   overtime_minutes: number | null;
   overtime_amount: number | null;
-  overtime_paid_via: "qpay" | "cash" | null;
+  overtime_paid_via: "qpay" | "cash" | "card" | null;
   overtime_paid_at: string | null;
   overtime_invoice_id: string | null;
   overtime_qr_text: string | null;
@@ -75,7 +76,7 @@ const TICKET_SQL = `
          t.overtime_minutes, t.overtime_amount, t.overtime_paid_via, t.overtime_paid_at,
          t.overtime_invoice_id, t.overtime_qr_text,
          o.buyer_phone, o.paid_at,
-         e.kind, e.title, e.rink_duration_minutes AS duration_minutes,
+         e.kind, e.title, coalesce(t.duration_minutes, e.rink_duration_minutes) AS duration_minutes,
          e.rink_overtime_per_minute AS overtime_per_minute,
          z.name_mn AS size,
          coalesce((o.paid_at AT TIME ZONE '${UB}')::date = (now() AT TIME ZONE '${UB}')::date, false) AS bought_today,
@@ -126,18 +127,44 @@ export function dayNumberLabel(n: number | null | undefined): string | null {
   return String(n).padStart(3, "0");
 }
 
+/** The rink's set time when an event has none: one hour. */
+const RINK_DEFAULT_MINUTES = 60;
+
+export interface StartedRinkTicket {
+  day_no: number;
+  ends_at: string;
+}
+
 /**
- * Hands the order's rink tickets the day's next numbers (1, 2, 3… from the
- * start of each Ulaanbaatar day). Not a rink order, or already numbered:
- * nothing changes. Returns every numbered ticket of the order by code.
+ * A paid rink order: each ticket gets the day's next number (1, 2, 3… from
+ * the start of each Ulaanbaatar day; the kiosk and the cashier share the one
+ * counter, so two skaters never get the same number) and its clock starts
+ * now. Hours bought at the cashier set the time; the kiosk sells the rink's
+ * set time. Not a rink order: nothing happens. Runs again harmlessly.
+ * Cashier sales also get an SMS with the number and the end time.
  */
-export async function numberRinkTickets(orderId: string): Promise<Map<string, number>> {
+export async function activateRinkOrder(orderId: string): Promise<Map<string, StartedRinkTicket>> {
   const d = db();
-  const out = new Map<string, number>();
+  const out = new Map<string, StartedRinkTicket>();
   if (!d) return out;
-  await d.transaction(async (c) => {
-    const { rows } = await c.query<{ id: string; code: string; day_no: number | null }>(
-      `SELECT t.id, t.code, t.day_no
+  const sms = await d.transaction(async (c) => {
+    const { rows } = await c.query<{
+      id: string;
+      code: string;
+      day_no: number | null;
+      status: VenueTicketStatus;
+      ends_at: string | null;
+      minutes: number;
+      sold_by: string | null;
+      channel: string;
+      buyer_phone: string | null;
+    }>(
+      `SELECT t.id, t.code, t.day_no, t.status, t.ends_at, o.sold_by, o.channel, o.buyer_phone,
+              coalesce(
+                (SELECT (it->>'hours')::int * 60 FROM jsonb_array_elements(o.items) it
+                  WHERE it->>'zone_id' = t.zone_id::text AND it ? 'hours' LIMIT 1),
+                nullif(e.rink_duration_minutes, 0),
+                ${RINK_DEFAULT_MINUTES}) AS minutes
          FROM public.venue_tickets t
          JOIN public.venue_orders o ON o.id = t.order_id
          JOIN public.events e ON e.id = o.event_id
@@ -147,22 +174,55 @@ export async function numberRinkTickets(orderId: string): Promise<Map<string, nu
       [orderId],
     );
     const fresh = rows.filter((r) => r.day_no == null);
-    for (const r of rows) if (r.day_no != null) out.set(r.code, r.day_no);
-    if (fresh.length === 0) return;
-    const { rows: counter } = await c.query<{ last: number }>(
-      `INSERT INTO public.rink_day_counters (day, last)
-       VALUES ((now() AT TIME ZONE '${UB}')::date, $1)
-       ON CONFLICT (day) DO UPDATE SET last = public.rink_day_counters.last + excluded.last
-       RETURNING last`,
-      [fresh.length],
-    );
-    let next = counter[0].last - fresh.length + 1;
-    for (const r of fresh) {
-      await c.query(`UPDATE public.venue_tickets SET day_no = $2 WHERE id = $1`, [r.id, next]);
-      out.set(r.code, next++);
+    let next = 0;
+    if (fresh.length > 0) {
+      const { rows: counter } = await c.query<{ last: number }>(
+        `INSERT INTO public.rink_day_counters (day, last)
+         VALUES ((now() AT TIME ZONE '${UB}')::date, $1)
+         ON CONFLICT (day) DO UPDATE SET last = public.rink_day_counters.last + excluded.last
+         RETURNING last`,
+        [fresh.length],
+      );
+      next = counter[0].last - fresh.length + 1;
     }
+    const started: { phone: string; day_no: number; ends_at: string }[] = [];
+    for (const r of rows) {
+      const dayNo = r.day_no ?? next++;
+      const { rows: upd } = await c.query<{ ends_at: string | null; status: VenueTicketStatus }>(
+        `UPDATE public.venue_tickets
+            SET day_no = $2,
+                duration_minutes = coalesce(duration_minutes, $3),
+                status = CASE WHEN status = 'valid' THEN 'active' ELSE status END,
+                started_at = CASE WHEN status = 'valid' THEN now() ELSE started_at END,
+                ends_at = CASE WHEN status = 'valid' THEN now() + make_interval(mins => $3) ELSE ends_at END,
+                started_by = CASE WHEN status = 'valid' THEN $4 ELSE started_by END
+          WHERE id = $1
+        RETURNING ends_at, status`,
+        [r.id, dayNo, r.minutes, r.sold_by],
+      );
+      const endsAt = iso(upd[0]?.ends_at ?? r.ends_at);
+      if (endsAt) out.set(r.code, { day_no: dayNo, ends_at: endsAt });
+      if (r.status === "valid" && r.channel === "cashier" && r.buyer_phone && endsAt) {
+        started.push({ phone: r.buyer_phone, day_no: dayNo, ends_at: endsAt });
+      }
+    }
+    return started;
   });
+  // Outside the transaction: a slow SMS gateway must not hold the rows.
+  for (const s of sms) {
+    try {
+      const res = await sendSms({ phone: s.phone, text: saleText(s.day_no, s.ends_at) });
+      if (!res.ok) throw new Error(res.note ?? "sms_not_ok");
+    } catch (err) {
+      console.error("rink_sale_sms_failed", orderId, String(err).slice(0, 200));
+    }
+  }
   return out;
+}
+
+/** The SMS a cashier sale sends: the number to look for, and when the time is up. */
+export function saleText(dayNo: number, endsAt: string | Date): string {
+  return `Төв цэнгэлдэх: Мөсөн гулгуур. Таны дугаар ${dayNumberLabel(dayNo)}. Цаг тань ${ubClock(endsAt)}-д дуусна. LED дэлгэцээс дугаараараа хараарай.`;
 }
 
 function toView(r: TicketRow): RinkTicketView {
@@ -265,21 +325,7 @@ export async function scanRinkTicket(
       }
       case "active": {
         if ((t.since_start_s ?? 0) < RINK_MIN_SESSION_SECONDS) return result("just_started");
-        const ended = await d.transaction(async (c) => {
-          const { rows } = await c.query<{ status: VenueTicketStatus; zone_id: string }>(
-            `UPDATE public.venue_tickets t
-                SET ended_at = now(), ended_by = $2,
-                    overtime_minutes = greatest(0, ceil(extract(epoch FROM now() - t.ends_at) / 60))::int,
-                    overtime_amount = greatest(0, ceil(extract(epoch FROM now() - t.ends_at) / 60))::int * $3,
-                    status = CASE WHEN now() <= t.ends_at OR $3 = 0 THEN 'done' ELSE 'overdue' END
-              WHERE t.id = $1 AND t.status = 'active'
-            RETURNING t.status, t.zone_id`,
-            [t.id, staffId, t.overtime_per_minute ?? 0],
-          );
-          const row = rows[0];
-          if (row?.status === "done") await releasePair(c, row.zone_id);
-          return row ?? null;
-        });
+        const ended = await endSession(d, t, staffId);
         if (!ended) continue;
         return result(ended.status === "done" ? "finished" : "overdue", (await loadTicket(d, code))!);
       }
@@ -288,6 +334,95 @@ export async function scanRinkTicket(
     }
   }
   return { ok: false, error: "conflict", status: 409 };
+}
+
+/**
+ * Ends an active session: on time it is done and the pair goes back on sale;
+ * late it becomes 'overdue' with the overtime frozen now. Null: someone else
+ * ended it first.
+ */
+async function endSession(
+  d: Db,
+  t: TicketRow,
+  staffId: string | null,
+): Promise<{ status: VenueTicketStatus } | null> {
+  return d.transaction(async (c) => {
+    const { rows } = await c.query<{ status: VenueTicketStatus; zone_id: string }>(
+      `UPDATE public.venue_tickets t
+          SET ended_at = now(), ended_by = $2,
+              overtime_minutes = greatest(0, ceil(extract(epoch FROM now() - t.ends_at) / 60))::int,
+              overtime_amount = greatest(0, ceil(extract(epoch FROM now() - t.ends_at) / 60))::int * $3,
+              status = CASE WHEN now() <= t.ends_at OR $3 = 0 THEN 'done' ELSE 'overdue' END
+        WHERE t.id = $1 AND t.status = 'active'
+      RETURNING t.status, t.zone_id`,
+      [t.id, staffId, t.overtime_per_minute ?? 0],
+    );
+    const row = rows[0];
+    if (row?.status === "done") await releasePair(c, row.zone_id);
+    return row ?? null;
+  });
+}
+
+/**
+ * Cashier: "Буцааж өгсөн", the skates are back. Ends the session at once
+ * (no two-scan guard here: a person pressed the button on purpose). Late, the
+ * ticket is 'overdue' and the overtime is shown to be paid. A ticket from
+ * before time started at purchase that was never scanned is simply closed.
+ */
+export async function returnRinkTicket(
+  rawCode: string,
+  staffId: string | null,
+): Promise<VenueResult<RinkTicketView>> {
+  const d = db();
+  if (!d) return NO_DB;
+  const code = normalizeCode(rawCode);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const t = await loadTicket(d, code);
+    if (!t || t.kind !== "rink") return { ok: false, error: "not_found", status: 404 };
+    if (t.status === "active") {
+      if (!(await endSession(d, t, staffId))) continue;
+      return { ok: true, data: toView((await loadTicket(d, code))!) };
+    }
+    if (t.status === "valid") {
+      const closed = await d.transaction(async (c) => {
+        const { rows } = await c.query<{ zone_id: string }>(
+          `UPDATE public.venue_tickets
+              SET status = 'done', ended_at = now(), ended_by = $2,
+                  overtime_minutes = 0, overtime_amount = 0
+            WHERE id = $1 AND status = 'valid' RETURNING zone_id`,
+          [t.id, staffId],
+        );
+        if (rows[0]) await releasePair(c, rows[0].zone_id);
+        return rows.length > 0;
+      });
+      if (!closed) continue;
+      return { ok: true, data: toView((await loadTicket(d, code))!) };
+    }
+    // Done or overdue already: report it as it stands.
+    if (t.status === "done" || t.status === "overdue") return { ok: true, data: toView(t) };
+    return { ok: false, error: "voided", status: 409 };
+  }
+  return { ok: false, error: "conflict", status: 409 };
+}
+
+/** Cashier screen: who is on the ice now, and who owes for overtime. No phones. */
+export async function rinkCashierLive(): Promise<VenueResult<RinkCashierLive>> {
+  const d = db();
+  if (!d) return NO_DB;
+  const { rows } = await d.query<TicketRow>(
+    `${TICKET_SQL}
+      WHERE e.kind = 'rink'
+        AND (t.status IN ('active', 'overdue')
+             -- Sold before time started at purchase and never scanned in.
+             OR (t.status = 'valid' AND o.status = 'paid'
+                 AND (o.paid_at AT TIME ZONE '${UB}')::date = (now() AT TIME ZONE '${UB}')::date))
+      ORDER BY t.day_no ASC NULLS LAST, t.code ASC`,
+  );
+  const { rows: nowRows } = await d.query<{ now: string }>(`SELECT now() AS now`);
+  return {
+    ok: true,
+    data: { server_time: iso(nowRows[0].now)!, tickets: rows.map(toView) },
+  };
 }
 
 export async function getRinkTicket(rawCode: string): Promise<VenueResult<RinkTicketView>> {
@@ -303,7 +438,7 @@ export async function getRinkTicket(rawCode: string): Promise<VenueResult<RinkTi
 /** Close an overdue session as paid. Idempotent: a second call reports the first. */
 export async function settleOvertime(
   rawCode: string,
-  via: "qpay" | "cash",
+  via: "qpay" | "cash" | "card",
   staffId: string | null,
 ): Promise<VenueResult<RinkTicketView>> {
   const d = db();
@@ -387,10 +522,11 @@ export async function cancelOvertimeInvoice(
   return { ok: true, data: toView((await loadTicket(d, code))!) };
 }
 
-/** Cash taken by staff. An open QPay invoice is cancelled first. */
+/** Cash (or card, on the stadium's own terminal) taken by staff. An open QPay invoice is cancelled first. */
 export async function payOvertimeCash(
   rawCode: string,
   staffId: string | null,
+  via: "cash" | "card" = "cash",
 ): Promise<VenueResult<RinkTicketView>> {
   const cancelled = await cancelOvertimeInvoice(rawCode, staffId);
   // Paid by QPay after all: the returned ticket says so, and no cash is due.
@@ -398,7 +534,7 @@ export async function payOvertimeCash(
   // QPay being down must not keep a guest who is handing over cash.
   if (!cancelled.ok && cancelled.error !== "qpay_cancel_failed" && cancelled.error !== "qpay_not_configured")
     return cancelled;
-  return settleOvertime(rawCode, "cash", staffId);
+  return settleOvertime(rawCode, via, staffId);
 }
 
 /** QPay invoice for an overdue session; the same invoice is handed back on repeat calls. */
@@ -804,16 +940,20 @@ export async function rinkLive(): Promise<VenueResult<AdminRinkLive>> {
     `${TICKET_SQL}
       WHERE e.kind = 'rink'
         AND (t.status IN ('active', 'overdue')
-             OR (t.status = 'done' AND (t.ended_at AT TIME ZONE '${UB}')::date = (now() AT TIME ZONE '${UB}')::date))
-      ORDER BY t.ends_at ASC NULLS LAST, t.code ASC`,
+             OR (t.status = 'done' AND (t.ended_at AT TIME ZONE '${UB}')::date = (now() AT TIME ZONE '${UB}')::date)
+             OR (t.status = 'valid' AND o.status = 'paid'
+                 AND (o.paid_at AT TIME ZONE '${UB}')::date = (now() AT TIME ZONE '${UB}')::date))
+      ORDER BY t.ends_at ASC NULLS LAST, t.day_no ASC NULLS LAST, t.code ASC`,
   );
-  // Today's sales by how the ticket was paid for at the kiosk.
+  // Today's sales by how the ticket was paid for (kiosk and cashier).
   const { rows: totals } = await d.query<{
     sold_today: number;
     qpay_count: number;
     card_count: number;
+    cash_count: number;
     qpay_amount: number;
     card_amount: number;
+    cash_amount: number;
     now: string;
   }>(
     `WITH o AS (
@@ -829,8 +969,10 @@ export async function rinkLive(): Promise<VenueResult<AdminRinkLive>> {
      SELECT (SELECT count(*) FROM t)::int AS sold_today,
             (SELECT count(*) FROM t WHERE payment_method = 'qpay')::int AS qpay_count,
             (SELECT count(*) FROM t WHERE payment_method = 'card')::int AS card_count,
+            (SELECT count(*) FROM t WHERE payment_method = 'cash')::int AS cash_count,
             (SELECT coalesce(sum(total), 0) FROM o WHERE payment_method = 'qpay')::int AS qpay_amount,
             (SELECT coalesce(sum(total), 0) FROM o WHERE payment_method = 'card')::int AS card_amount,
+            (SELECT coalesce(sum(total), 0) FROM o WHERE payment_method = 'cash')::int AS cash_amount,
             now() AS now`,
   );
   const session = (r: TicketRow): AdminRinkSession => ({
@@ -841,15 +983,17 @@ export async function rinkLive(): Promise<VenueResult<AdminRinkLive>> {
     started_by_name: r.started_by_name,
     ended_by_name: r.ended_by_name,
     // A QPay payment is taken by QPay, whoever had the QR open.
-    settled_by_name: r.overtime_paid_via === "cash" ? r.settled_by_name : null,
+    settled_by_name: r.overtime_paid_via && r.overtime_paid_via !== "qpay" ? r.settled_by_name : null,
   });
   const active = rows.filter((r) => r.status === "active").map(session);
   const overdue = rows.filter((r) => r.status === "overdue").map(session);
+  // Paid today, time not started (sold before time started at purchase).
+  const waiting = rows.filter((r) => r.status === "valid").map(session);
   const doneToday = rows
     .filter((r) => r.status === "done")
     .sort((a, b) => new Date(b.ended_at!).getTime() - new Date(a.ended_at!).getTime())
     .map(session);
-  const paid = (via: "qpay" | "cash") =>
+  const paid = (via: "qpay" | "cash" | "card") =>
     doneToday
       .filter((s) => s.overtime_paid_via === via)
       .reduce((sum, s) => sum + (s.overtime_amount ?? 0), 0);
@@ -859,17 +1003,20 @@ export async function rinkLive(): Promise<VenueResult<AdminRinkLive>> {
       server_time: iso(totals[0].now)!,
       active,
       overdue,
+      waiting,
       done_today: doneToday,
       totals: {
         sold_today: totals[0].sold_today,
         sales: {
           qpay: { count: totals[0].qpay_count, amount: totals[0].qpay_amount },
           card: { count: totals[0].card_count, amount: totals[0].card_amount },
+          cash: { count: totals[0].cash_count, amount: totals[0].cash_amount },
         },
         on_ice: active.length,
         overdue: overdue.length,
         overtime_paid_qpay: paid("qpay"),
         overtime_paid_cash: paid("cash"),
+        overtime_paid_card: paid("card"),
       },
     },
   };

@@ -93,8 +93,10 @@ class S {
     final en = minutes % 60 == 0 ? '${minutes ~/ 60} h' : '$minutes min';
     return _t('$mn гулгана', '$en on the ice');
   }
-  String get rinkStartsAtScan =>
-      _t('Цаг тань тасалбараа уншуулснаас эхэлнэ', 'Your time starts when your ticket is scanned');
+  String get rinkStartsAtPurchase =>
+      _t('Цаг тань худалдан авмагц эхэлнэ', 'Your time starts as soon as you pay');
+  /// [clock] is HH:MM in Ulaanbaatar.
+  String rinkEndsAt(String clock) => _t('$clock-д дуусна', 'Ends at $clock');
   String get rinkOvertimeNote =>
       _t('Цаг хэтэрвэл минут бүрт нэмэлт төлбөртэй.', 'Going over time is charged per minute.');
   /// The "when" line for a card or summary: a rink has a duration, not a date.

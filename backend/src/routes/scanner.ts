@@ -8,8 +8,17 @@ import {
   getRinkTicket,
   payOvertimeCash,
   rinkBoard,
+  rinkCashierLive,
+  returnRinkTicket,
   scanRinkTicket,
 } from "../lib/rink";
+import {
+  RINK_CASHIER_MAX_HOURS,
+  cancelCashierSale,
+  createCashierSale,
+  getCashierInfo,
+  getCashierSale,
+} from "../lib/rink-cashier";
 import { getCallbackSecret, verifyTicketSignature } from "../lib/qpay-signature";
 import { requireStaff, requireUser, type AuthEnv } from "../middleware/require-user";
 import type { VenueResult } from "../lib/venue";
@@ -66,6 +75,50 @@ scanner.get("/tickets/:code/overtime/status", async (c) =>
 
 scanner.post("/tickets/:code/overtime/cash", async (c) =>
   reply(c, await payOvertimeCash(c.req.param("code"), c.get("user").id)),
+);
+
+// Paid on the stadium's own card terminal (not linked): staff confirm it.
+scanner.post("/tickets/:code/overtime/card", async (c) =>
+  reply(c, await payOvertimeCash(c.req.param("code"), c.get("user").id, "card")),
+);
+
+// "Буцааж өгсөн": the skates are back, the skater leaves the board.
+scanner.post("/tickets/:code/return", async (c) =>
+  reply(c, await returnRinkTicket(c.req.param("code"), c.get("user").id)),
+);
+
+// ---------------------------------------------------------------- Касс
+
+scanner.get("/cashier", async (c) => {
+  c.header("Cache-Control", "no-store");
+  return reply(c, await getCashierInfo());
+});
+
+scanner.get("/cashier/live", async (c) => {
+  c.header("Cache-Control", "no-store");
+  return reply(c, await rinkCashierLive());
+});
+
+const saleSchema = z.object({
+  phone: z.string().trim().min(8).max(20),
+  zone_id: z.string().uuid(),
+  hours: z.number().int().min(1).max(RINK_CASHIER_MAX_HOURS),
+  method: z.enum(["qpay", "card", "cash"]),
+});
+
+scanner.post("/cashier/sales", async (c) => {
+  const parsed = saleSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ ok: false, error: "invalid_input" } as const, 400);
+  return reply(c, await createCashierSale(parsed.data, c.get("user").id));
+});
+
+scanner.get("/cashier/sales/:id", async (c) => {
+  c.header("Cache-Control", "no-store");
+  return reply(c, await getCashierSale(c.req.param("id")));
+});
+
+scanner.post("/cashier/sales/:id/cancel", async (c) =>
+  reply(c, await cancelCashierSale(c.req.param("id"))),
 );
 
 scanner.get("/board", async (c) => {

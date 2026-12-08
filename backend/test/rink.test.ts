@@ -88,6 +88,22 @@ async function shiftSession(code: string, startedAgoMin: number, endsInMin: numb
   );
 }
 
+/**
+ * Turn a ticket back into one sold before time started at purchase (still
+ * 'valid', waiting for a first scan). Today's tickets from the old kiosk build
+ * look like this, and the scanner still has to handle them.
+ */
+async function legacy(...codes: string[]) {
+  for (const code of codes) {
+    await env.sql.query(
+      `UPDATE public.venue_tickets
+          SET status = 'valid', started_at = NULL, ends_at = NULL, started_by = NULL
+        WHERE code = $1`,
+      [code],
+    );
+  }
+}
+
 async function ticketRow(code: string) {
   const { rows } = await env.sql.query(`SELECT * FROM public.venue_tickets WHERE code = $1`, [code]);
   return rows[0];
@@ -574,9 +590,10 @@ describe("day numbers", () => {
 // ---------------------------------------------------------------- scanning
 
 describe("scanning", () => {
-  it("starts the clock on the first scan and ignores an accidental second scan", async () => {
+  it("starts an old unscanned ticket on the first scan and ignores an accidental second scan", async () => {
     const rink = await createRink();
     const [code] = await buy(rink, "38");
+    await legacy(code);
     const first = await scan(code);
     assert.equal(first.json.data.verdict, "started");
     const t = first.json.data.ticket;
@@ -597,6 +614,7 @@ describe("scanning", () => {
   it("accepts the code in any case and with spaces", async () => {
     const rink = await createRink();
     const [code] = await buy(rink, "38");
+    await legacy(code);
     const res = await scan(`  ${code.toLowerCase()} `);
     assert.equal(res.json.data.verdict, "started");
   });
@@ -857,13 +875,14 @@ describe("scanning", () => {
     const [code] = await buy(rink, "38");
     const gate = await call(app, "POST", "/kiosk/scan", { kiosk: true, body: { code } });
     assert.equal(gate.json.data.verdict, "wrong_event");
-    assert.equal((await ticketRow(code)).status, "valid");
+    assert.equal((await ticketRow(code)).status, "active");
   });
 
   it("expires a ticket bought on an earlier day and frees its pair", async () => {
     const rink = await createRink();
     const zone = rink.sizes[0].zone_id;
     const [code] = await buy(rink, "38");
+    await legacy(code);
     await env.sql.query(
       `UPDATE public.venue_orders SET paid_at = now() - interval '1 day'
         WHERE id = (SELECT order_id FROM public.venue_tickets WHERE code = $1)`,
@@ -876,9 +895,10 @@ describe("scanning", () => {
     assert.equal((await scan(code)).json.data.verdict, "voided");
   });
 
-  it("starts each ticket of a multi-pair order separately", async () => {
+  it("starts each old ticket of a multi-pair order separately", async () => {
     const rink = await createRink();
     const [a, b] = await buy(rink, "40", 2);
+    await legacy(a, b);
     assert.equal((await scan(a)).json.data.verdict, "started");
     assert.equal((await ticketRow(b)).status, "valid");
     assert.equal((await scan(b)).json.data.verdict, "started");
@@ -891,6 +911,7 @@ describe("concurrent scans", () => {
   it("starts a ticket exactly once", async () => {
     const rink = await createRink();
     const [code] = await buy(rink, "38");
+    await legacy(code);
     const results = await Promise.all(Array.from({ length: 10 }, () => scan(code)));
     const verdicts = results.map((r) => r.json.data?.verdict);
     assert.equal(verdicts.filter((v) => v === "started").length, 1, verdicts.join(","));
@@ -939,6 +960,7 @@ describe("who scanned", () => {
     await env.sql.query(`UPDATE public.users SET full_name = 'Хураах Дорж' WHERE id = $1`, [outBy.id]);
     await env.sql.query(`UPDATE public.users SET full_name = '  ' WHERE id = $1`, [cashBy.id]);
     const [code] = await buy(rink, "38", 1, "88110077");
+    await legacy(code);
     await scan(code, inBy.token);
 
     const live = await call(app, "GET", "/admin/rink/live", { token: admin.token });
@@ -988,6 +1010,7 @@ describe("who scanned", () => {
   it("lists unscanned tickets nowhere, filters by event and kind, pages, and keeps rows of deleted staff", async () => {
     const rink = await createRink();
     const codes = await buy(rink, "38", 3);
+    await legacy(...codes);
     const gone = await makeUser("scanner");
     await scan(codes[0], gone.token);
     await scan(codes[1]);
@@ -1045,7 +1068,7 @@ describe("LED board", () => {
       buy(rink, "38", 1, "99110004"),
       buy(rink, "38", 1, "99110005"),
     ]).then((x) => x.map((c) => c[0]));
-    for (const c of [onTime, warn, late, done]) await scan(c);
+    await legacy(notStarted);
     await shiftSession(onTime, 30, 90);
     await shiftSession(warn, 116, 4);
     await shiftSession(late, 126.5, -6.5);
@@ -1139,6 +1162,7 @@ describe("tick job", () => {
     const zone = rink.sizes[0].zone_id;
     const [old] = await buy(rink, "38");
     const [fresh] = await buy(rink, "38");
+    await legacy(old, fresh);
     await env.sql.query(
       `UPDATE public.venue_orders SET paid_at = now() - interval '2 days'
         WHERE id = (SELECT order_id FROM public.venue_tickets WHERE code = $1)`,
@@ -1223,6 +1247,432 @@ describe("admin live view", () => {
 });
 
 // ---------------------------------------------------------------- regressions
+
+describe("time starts at purchase", () => {
+  it("starts a kiosk ticket the moment it is paid, puts it on the board, and prints the end time", async () => {
+    const rink = await createRink();
+    const [code] = await buy(rink, "38", 1, "88220011");
+    const t = await ticketRow(code);
+    assert.equal(t.status, "active");
+    assert.equal(t.started_by, null, "nobody let a kiosk buyer in");
+    assert.equal(t.duration_minutes, 120);
+    assert.equal((new Date(t.ends_at).getTime() - new Date(t.started_at).getTime()) / 60000, 120);
+    const board = await call(app, "GET", "/scanner/board", { token: scanner.token });
+    const label = String(t.day_no).padStart(3, "0");
+    const row = board.json.data.rows.find((r: { number: string }) => r.number === label);
+    assert.equal(row.remaining_minutes, 120);
+    const jobs = await call(app, "GET", "/kiosk/print-jobs", { kiosk: true });
+    const job = jobs.json.data.find((j: { tickets: { code: string }[] }) => j.tickets.some((x) => x.code === code));
+    assert.ok(job, "the kiosk must still print an already-started ticket");
+    assert.equal(job.tickets[0].ends_at, new Date(t.ends_at).toISOString());
+  });
+
+  it("hands the kiosk the end time with the paid order", async () => {
+    const rink = await createRink();
+    const order = await call(app, "POST", "/kiosk/orders", {
+      kiosk: true,
+      body: { event_id: rink.id, items: [{ zone_id: rink.sizes[0].zone_id, qty: 1 }], method: "card", buyer_phone: "99112234" },
+    });
+    const paid = await call(app, "POST", `/kiosk/orders/${order.json.data.order_id}/card-result`, {
+      kiosk: true,
+      body: { approved: true },
+    });
+    const tk = paid.json.data.tickets[0];
+    assert.ok(tk.ends_at);
+    const again = await call(app, "GET", `/kiosk/orders/${order.json.data.order_id}/status`, { kiosk: true });
+    assert.equal(again.json.data.tickets[0].ends_at, tk.ends_at);
+    assert.equal(again.json.data.tickets[0].number, tk.number);
+  });
+
+  it("never lets the kiosk take cash", async () => {
+    const rink = await createRink();
+    const res = await call(app, "POST", "/kiosk/orders", {
+      kiosk: true,
+      body: { event_id: rink.id, items: [{ zone_id: rink.sizes[0].zone_id, qty: 1 }], method: "cash", buyer_phone: "99112234" },
+    });
+    assert.equal(res.status, 400);
+  });
+});
+
+// ---------------------------------------------------------------- cashier (Касс)
+
+describe("cashier", () => {
+  type Sale = {
+    order_id: string;
+    status: string;
+    method: string;
+    amount: number;
+    size: string;
+    hours: number;
+    qr_text: string | null;
+    phone_masked: string | null;
+    ticket: { code: string; number: string; status: string; started_at: string; ends_at: string; duration_minutes: number } | null;
+  };
+  const sell = (body: Record<string, unknown>, token = scanner.token) =>
+    call(app, "POST", "/scanner/cashier/sales", { token, body });
+
+  async function cashierRink(over: Partial<Record<string, unknown>> = {}) {
+    return createRink({
+      sizes: [
+        { size: "38", count: 5, price: 15000 },
+        { size: "40", count: 1, price: 20000 },
+      ],
+      ...over,
+    });
+  }
+  const zoneOf = (rink: Rink, size: string) => rink.sizes.find((s) => s.size === size)!.zone_id;
+
+  it("is for scanners and admins only", async () => {
+    await cashierRink();
+    assert.equal((await call(app, "GET", "/scanner/cashier", { token: customer.token })).status, 403);
+    assert.equal((await call(app, "GET", "/scanner/cashier")).status, 401);
+    assert.equal((await call(app, "GET", "/scanner/cashier", { token: admin.token })).status, 200);
+  });
+
+  it("offers the newest rink on sale with each size's hourly price and pairs left", async () => {
+    const rink = await cashierRink();
+    const res = await call(app, "GET", "/scanner/cashier", { token: scanner.token });
+    assert.equal(res.status, 200);
+    const d = res.json.data;
+    assert.equal(d.rink.id, rink.id);
+    assert.equal(d.rink.overtime_per_minute, 3000);
+    assert.deepEqual(
+      d.sizes.map((s: { size: string; price: number; available: number }) => [s.size, s.price, s.available]),
+      [["38", 15000, 5], ["40", 20000, 1]],
+    );
+    assert.ok(d.max_hours >= 3);
+  });
+
+  it("sells for cash: price × hours, starts the time now, numbers it, and texts the number", async () => {
+    const rink = await cashierRink();
+    const { lines, result: res } = await captureLogs(() =>
+      sell({ phone: "+976 8833-4455", zone_id: zoneOf(rink, "40"), hours: 3, method: "cash" }),
+    );
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    const sale = res.json.data as Sale;
+    assert.equal(sale.status, "paid");
+    assert.equal(sale.method, "cash");
+    assert.equal(sale.amount, 60000);
+    assert.equal(sale.size, "40");
+    assert.equal(sale.hours, 3);
+    assert.equal(sale.phone_masked, "88***455");
+    assert.ok(sale.ticket);
+    assert.equal(sale.ticket!.status, "active");
+    assert.equal(sale.ticket!.duration_minutes, 180);
+    assert.equal((new Date(sale.ticket!.ends_at).getTime() - new Date(sale.ticket!.started_at).getTime()) / 60000, 180);
+    assert.match(sale.ticket!.number, /^\d{3}$/);
+
+    const t = await ticketRow(sale.ticket!.code);
+    assert.equal(t.started_by, scanner.id, "the cashier is who let them in");
+    assert.equal(t.duration_minutes, 180);
+    const { rows } = await env.sql.query(
+      `SELECT channel, sold_by, payment_method, buyer_phone, total FROM public.venue_orders WHERE id = $1`,
+      [sale.order_id],
+    );
+    assert.deepEqual(rows[0], { channel: "cashier", sold_by: scanner.id, payment_method: "cash", buyer_phone: "88334455", total: 60000 });
+    assert.equal(await zoneSold(zoneOf(rink, "40")), 1);
+
+    const sms = lines.filter((l) => l.startsWith("[sms:dev]") && l.includes("to=88334455"));
+    assert.equal(sms.length, 1, lines.join("\n"));
+    assert.ok(sms[0].includes(`дугаар ${sale.ticket!.number}`), sms[0]);
+    assert.match(sms[0], /\d\d:\d\d-д дуусна/);
+
+    const board = await call(app, "GET", "/scanner/board", { token: scanner.token });
+    const row = board.json.data.rows.find((r: { number: string }) => r.number === sale.ticket!.number);
+    assert.equal(row.remaining_minutes, 180);
+    assert.equal(row.size, "40");
+  });
+
+  it("sells by card the same way, with no terminal link", async () => {
+    const rink = await cashierRink();
+    const res = await sell({ phone: "88334456", zone_id: zoneOf(rink, "38"), hours: 1, method: "card" });
+    const sale = res.json.data as Sale;
+    assert.equal(sale.status, "paid");
+    assert.equal(sale.method, "card");
+    assert.equal(sale.amount, 15000);
+    assert.equal(sale.ticket!.duration_minutes, 60);
+  });
+
+  it("sells by QPay: a QR first, the ticket once paid, and the bank sees the size and hours", async () => {
+    const rink = await cashierRink();
+    const res = await sell({ phone: "88334457", zone_id: zoneOf(rink, "38"), hours: 2, method: "qpay" });
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    const sale = res.json.data as Sale;
+    assert.equal(sale.status, "pending");
+    assert.equal(sale.amount, 30000);
+    assert.ok(sale.qr_text);
+    assert.equal(sale.ticket, null);
+    assert.equal(await zoneSold(zoneOf(rink, "38")), 1, "the pair is held while the QR is open");
+
+    const { rows } = await env.sql.query(`SELECT qpay_invoice_id FROM public.venue_orders WHERE id = $1`, [sale.order_id]);
+    const inv = env.qpay.invoices.get(rows[0].qpay_invoice_id)!;
+    assert.equal(inv.amount, 30000);
+    const desc = JSON.stringify(inv.body);
+    assert.ok(desc.includes("Мөсөн гулгуур, размер 38, 2 цаг"), desc);
+    assert.ok(!desc.includes(rink.id));
+
+    const waiting = await call(app, "GET", `/scanner/cashier/sales/${sale.order_id}`, { token: scanner.token });
+    assert.equal(waiting.json.data.status, "pending");
+    assert.equal(waiting.json.data.ticket, null);
+
+    env.qpay.pay(rows[0].qpay_invoice_id);
+    const paid = await call(app, "GET", `/scanner/cashier/sales/${sale.order_id}`, { token: scanner.token });
+    assert.equal(paid.json.data.status, "paid");
+    assert.equal(paid.json.data.qr_text, null);
+    assert.equal(paid.json.data.ticket.status, "active");
+    assert.equal(paid.json.data.ticket.duration_minutes, 120);
+    const again = await call(app, "GET", `/scanner/cashier/sales/${sale.order_id}`, { token: scanner.token });
+    assert.equal(again.json.data.ticket.code, paid.json.data.ticket.code, "paid once, one ticket");
+    const { rows: n } = await env.sql.query(
+      `SELECT count(*)::int AS n FROM public.venue_tickets WHERE order_id = $1`,
+      [sale.order_id],
+    );
+    assert.equal(n[0].n, 1);
+  });
+
+  it("cancels an unpaid QPay sale: the QR is withdrawn and the pair goes back", async () => {
+    const rink = await cashierRink();
+    const zone = zoneOf(rink, "40");
+    const res = await sell({ phone: "88334458", zone_id: zone, hours: 1, method: "qpay" });
+    const id = res.json.data.order_id;
+    assert.equal(await zoneSold(zone), 1);
+    // The only pair of 40 is held, so it cannot be sold twice meanwhile.
+    assert.equal((await sell({ phone: "88334459", zone_id: zone, hours: 1, method: "cash" })).status, 409);
+    const { rows } = await env.sql.query(`SELECT qpay_invoice_id FROM public.venue_orders WHERE id = $1`, [id]);
+    const cancelled = await call(app, "POST", `/scanner/cashier/sales/${id}/cancel`, { token: scanner.token });
+    assert.equal(cancelled.status, 200, JSON.stringify(cancelled.json));
+    assert.equal(cancelled.json.data.status, "cancelled");
+    assert.equal(env.qpay.invoices.has(rows[0].qpay_invoice_id), false, "invoice withdrawn at QPay");
+    assert.equal(await zoneSold(zone), 0);
+    const twice = await call(app, "POST", `/scanner/cashier/sales/${id}/cancel`, { token: scanner.token });
+    assert.equal(twice.json.data.status, "cancelled");
+    assert.equal(await zoneSold(zone), 0, "released twice");
+  });
+
+  it("keeps a QPay sale that was paid just before the cancel", async () => {
+    const rink = await cashierRink();
+    const res = await sell({ phone: "88334460", zone_id: zoneOf(rink, "38"), hours: 1, method: "qpay" });
+    const id = res.json.data.order_id;
+    const { rows } = await env.sql.query(`SELECT qpay_invoice_id FROM public.venue_orders WHERE id = $1`, [id]);
+    env.qpay.pay(rows[0].qpay_invoice_id);
+    const cancelled = await call(app, "POST", `/scanner/cashier/sales/${id}/cancel`, { token: scanner.token });
+    assert.equal(cancelled.json.data.status, "paid");
+    assert.ok(cancelled.json.data.ticket);
+    assert.equal(await zoneSold(zoneOf(rink, "38")), 1);
+  });
+
+  it("refuses a bad phone, size, hours or method, and a size that is out", async () => {
+    const rink = await cashierRink();
+    const other = await createRink();
+    const ok = { phone: "88334461", zone_id: zoneOf(rink, "38"), hours: 1, method: "cash" };
+    assert.equal((await sell({ ...ok, phone: "1234" })).status, 400);
+    assert.equal((await sell({ ...ok, phone: "59112234" })).json.error, "phone_required");
+    assert.equal((await sell({ ...ok, hours: 0 })).status, 400);
+    assert.equal((await sell({ ...ok, hours: 1.5 })).status, 400);
+    assert.equal((await sell({ ...ok, hours: 99 })).status, 400);
+    assert.equal((await sell({ ...ok, method: "bitcoin" })).status, 400);
+    assert.equal((await sell({ ...ok, zone_id: "nope" })).status, 400);
+    // A size of another rink: the cashier sells the newest rink only.
+    assert.equal((await sell({ ...ok, zone_id: other.sizes[0].zone_id })).status, 200);
+    const fresh = await cashierRink();
+    assert.equal((await sell({ ...ok, zone_id: zoneOf(rink, "38") })).json.error, "invalid_zone");
+    await sell({ ...ok, zone_id: zoneOf(fresh, "40") });
+    const out = await sell({ ...ok, zone_id: zoneOf(fresh, "40") });
+    assert.equal(out.status, 409);
+    assert.equal(out.json.error, "sold_out");
+  });
+
+  it("says when there is no rink on sale", async () => {
+    const { rows } = await env.sql.query(
+      `UPDATE public.events SET show_on_kiosk = false WHERE kind = 'rink' AND show_on_kiosk RETURNING id`,
+    );
+    try {
+      const info = await call(app, "GET", "/scanner/cashier", { token: scanner.token });
+      assert.equal(info.json.data.rink, null);
+      const res = await sell({ phone: "88334462", zone_id: rows[0]?.id ?? "00000000-0000-0000-0000-000000000000", hours: 1, method: "cash" });
+      assert.equal(res.status, 409);
+      assert.equal(res.json.error, "no_rink_on_sale");
+    } finally {
+      await env.sql.query(`UPDATE public.events SET show_on_kiosk = true WHERE id = ANY($1)`, [rows.map((r) => r.id)]);
+    }
+  });
+
+  it("shares one day counter with the kiosk, so no two skaters get the same number", async () => {
+    const rink = await cashierRink({ sizes: [{ size: "38", count: 40, price: 15000 }] });
+    const zone = zoneOf(rink, "38");
+    const results = await Promise.all(
+      Array.from({ length: 16 }, (_, i) =>
+        i % 2 === 0
+          ? sell({ phone: `8844${String(i).padStart(4, "0")}`, zone_id: zone, hours: 1, method: i % 4 === 0 ? "cash" : "card" }).then(
+              (r) => [r.json.data.ticket.code as string],
+            )
+          : buy(rink, "38", 2),
+      ),
+    );
+    const codes = results.flat();
+    assert.equal(codes.length, 8 + 8 * 2);
+    const nums = await Promise.all(codes.map(async (c) => (await ticketRow(c)).day_no as number));
+    assert.equal(new Set(nums).size, nums.length, `duplicate numbers: ${nums.join(",")}`);
+    const sorted = [...nums].sort((a, b) => a - b);
+    assert.equal(sorted[sorted.length - 1] - sorted[0], nums.length - 1, "numbers have a gap");
+  });
+
+  it("never sends a cashier sale to the kiosk printer", async () => {
+    const rink = await cashierRink();
+    const res = await sell({ phone: "88334463", zone_id: zoneOf(rink, "38"), hours: 1, method: "cash" });
+    const code = res.json.data.ticket.code;
+    const jobs = await call(app, "GET", "/kiosk/print-jobs", { kiosk: true });
+    assert.ok(!JSON.stringify(jobs.json).includes(code));
+    assert.ok(!jobs.json.data.some((j: { order_id: string }) => j.order_id === res.json.data.order_id));
+  });
+
+  it("lists who is on the ice and who owes, by number and without phones", async () => {
+    const rink = await cashierRink();
+    const a = (await sell({ phone: "88550001", zone_id: zoneOf(rink, "38"), hours: 1, method: "cash" })).json.data.ticket;
+    const [b] = await buy(rink, "38", 1, "88550002");
+    await shiftSession(b, 125, -5);
+    await call(app, "POST", `/scanner/tickets/${b}/return`, { token: scanner.token });
+    const live = await call(app, "GET", "/scanner/cashier/live", { token: scanner.token });
+    assert.equal(live.status, 200);
+    const tickets = live.json.data.tickets as { code: string; status: string; number: string }[];
+    assert.equal(tickets.find((t) => t.code === a.code)!.status, "active");
+    assert.equal(tickets.find((t) => t.code === b)!.status, "overdue");
+    const raw = JSON.stringify(live.json);
+    assert.ok(!raw.includes("88550001") && !raw.includes("88550002") && !raw.includes("phone"));
+    const nums = tickets.map((t) => Number(t.number));
+    assert.deepEqual(nums, [...nums].sort((x, y) => x - y));
+    assert.equal((await call(app, "GET", "/scanner/cashier/live", { token: customer.token })).status, 403);
+  });
+
+  describe("Буцааж өгсөн", () => {
+    const ret = (code: string, token = scanner.token) =>
+      call(app, "POST", `/scanner/tickets/${code}/return`, { token });
+
+    it("on time: done at once (no two-minute wait), off the board, the pair back on the shelf", async () => {
+      const rink = await cashierRink();
+      const zone = zoneOf(rink, "38");
+      const sale = (await sell({ phone: "88660001", zone_id: zone, hours: 1, method: "cash" })).json.data;
+      const outBy = await makeUser("scanner");
+      const res = await ret(sale.ticket.code, outBy.token);
+      assert.equal(res.status, 200, JSON.stringify(res.json));
+      assert.equal(res.json.data.status, "done");
+      assert.equal(res.json.data.overtime_amount, 0);
+      assert.equal(await zoneSold(zone), 0);
+      assert.equal((await ticketRow(sale.ticket.code)).ended_by, outBy.id);
+      const board = await call(app, "GET", "/scanner/board", { token: scanner.token });
+      assert.ok(!board.json.data.rows.some((r: { number: string }) => r.number === sale.ticket.number));
+      // Pressed twice: nothing changes.
+      const again = await ret(sale.ticket.code);
+      assert.equal(again.json.data.status, "done");
+      assert.equal(await zoneSold(zone), 0);
+      assert.equal((await ticketRow(sale.ticket.code)).ended_by, outBy.id);
+    });
+
+    it("late: owes whole minutes; paid by card it is done and the cashier is named", async () => {
+      const rink = await cashierRink();
+      const zone = zoneOf(rink, "38");
+      const sale = (await sell({ phone: "88660002", zone_id: zone, hours: 1, method: "card" })).json.data;
+      const code = sale.ticket.code;
+      await shiftSession(code, 62.5, -2.5);
+      const res = await ret(code);
+      assert.equal(res.json.data.status, "overdue");
+      assert.equal(res.json.data.overtime_minutes, 3);
+      assert.equal(res.json.data.overtime_amount, 9000);
+      assert.equal(await zoneSold(zone), 1, "kept out until paid");
+      const board = await call(app, "GET", "/scanner/board", { token: scanner.token });
+      assert.ok(!board.json.data.rows.some((r: { number: string }) => r.number === sale.ticket.number), "left the board");
+
+      const cardBy = await makeUser("scanner");
+      await env.sql.query(`UPDATE public.users SET full_name = 'Карт Болд' WHERE id = $1`, [cardBy.id]);
+      const paid = await call(app, "POST", `/scanner/tickets/${code}/overtime/card`, { token: cardBy.token });
+      assert.equal(paid.status, 200, JSON.stringify(paid.json));
+      assert.equal(paid.json.data.status, "done");
+      assert.equal(paid.json.data.overtime_paid_via, "card");
+      assert.equal(await zoneSold(zone), 0);
+      const twice = await call(app, "POST", `/scanner/tickets/${code}/overtime/card`, { token: cardBy.token });
+      assert.equal(twice.json.data.overtime_paid_via, "card");
+      assert.equal(await zoneSold(zone), 0);
+
+      const list = await call(app, "GET", `/admin/kiosk/scanned?q=${code}`, { token: admin.token });
+      assert.equal(list.json.data.rows[0].settled_by_name, "Карт Болд");
+      assert.equal(list.json.data.rows[0].overtime_paid_via, "card");
+      const live = await call(app, "GET", "/admin/rink/live", { token: admin.token });
+      assert.ok(live.json.data.totals.overtime_paid_card >= 9000);
+      assert.equal(live.json.data.done_today.find((s: { code: string }) => s.code === code).settled_by_name, "Карт Болд");
+    });
+
+    it("cancels an open overtime QR when the late skater pays by card instead", async () => {
+      const rink = await cashierRink();
+      const sale = (await sell({ phone: "88660003", zone_id: zoneOf(rink, "38"), hours: 1, method: "cash" })).json.data;
+      const code = sale.ticket.code;
+      await shiftSession(code, 61, -1);
+      await ret(code);
+      const inv = await call(app, "POST", `/scanner/tickets/${code}/overtime/qpay`, { token: scanner.token });
+      const invoiceId = inv.json.data.qr_text.slice(3);
+      assert.ok(env.qpay.invoices.has(invoiceId));
+      const paid = await call(app, "POST", `/scanner/tickets/${code}/overtime/card`, { token: scanner.token });
+      assert.equal(paid.json.data.overtime_paid_via, "card");
+      assert.equal(env.qpay.invoices.has(invoiceId), false);
+    });
+
+    it("lists today's never-started tickets in the admin and at the cashier, until handed back", async () => {
+      const rink = await cashierRink();
+      const [code] = await buy(rink, "38");
+      await legacy(code);
+      const admin1 = (await call(app, "GET", "/admin/rink/live", { token: admin.token })).json.data;
+      assert.ok(admin1.waiting.some((s: { code: string }) => s.code === code), "admin shows it as not started");
+      assert.ok(!admin1.active.some((s: { code: string }) => s.code === code));
+      const cashier1 = (await call(app, "GET", "/scanner/cashier/live", { token: scanner.token })).json.data;
+      const row = cashier1.tickets.find((t: { code: string }) => t.code === code);
+      assert.equal(row.status, "valid");
+      assert.equal(row.phone, undefined, "no phone at the cashier");
+      await ret(code);
+      const admin2 = (await call(app, "GET", "/admin/rink/live", { token: admin.token })).json.data;
+      assert.ok(!admin2.waiting.some((s: { code: string }) => s.code === code));
+      const cashier2 = (await call(app, "GET", "/scanner/cashier/live", { token: scanner.token })).json.data;
+      assert.ok(!cashier2.tickets.some((t: { code: string }) => t.code === code));
+    });
+
+    it("closes an old unscanned ticket, and refuses unknown and voided ones", async () => {
+      const rink = await cashierRink();
+      const zone = zoneOf(rink, "38");
+      const [code] = await buy(rink, "38");
+      await legacy(code);
+      const res = await ret(code);
+      assert.equal(res.json.data.status, "done");
+      assert.equal(await zoneSold(zone), 0);
+      assert.equal((await ret("NOPE123")).status, 404);
+      const [v] = await buy(rink, "38");
+      await env.sql.query(`UPDATE public.venue_tickets SET status = 'void' WHERE code = $1`, [v]);
+      assert.equal((await ret(v)).status, 409);
+      assert.equal((await ret(code, customer.token)).status, 403);
+    });
+
+    it("ends a session and frees its pair exactly once when pressed many times at once", async () => {
+      const rink = await cashierRink();
+      const zone = zoneOf(rink, "38");
+      const sale = (await sell({ phone: "88660004", zone_id: zone, hours: 1, method: "cash" })).json.data;
+      await Promise.all(Array.from({ length: 8 }, () => ret(sale.ticket.code)));
+      assert.equal(await zoneSold(zone), 0);
+      assert.equal((await ticketRow(sale.ticket.code)).status, "done");
+    });
+  });
+
+  it("counts cashier sales in the admin by QPay, card and cash", async () => {
+    const before = (await call(app, "GET", "/admin/rink/live", { token: admin.token })).json.data.totals;
+    const rink = await cashierRink();
+    await sell({ phone: "88770001", zone_id: zoneOf(rink, "38"), hours: 2, method: "cash" });
+    await sell({ phone: "88770002", zone_id: zoneOf(rink, "38"), hours: 1, method: "card" });
+    const live = await call(app, "GET", "/admin/rink/live", { token: admin.token });
+    const t = live.json.data.totals;
+    assert.equal(t.sales.cash.count - (before.sales.cash?.count ?? 0), 1);
+    assert.equal(t.sales.cash.amount - (before.sales.cash?.amount ?? 0), 30000);
+    assert.equal(t.sales.card.amount - before.sales.card.amount, 15000);
+    const s = live.json.data.active.find((x: { payment_method: string; phone: string }) => x.phone === "88770001");
+    assert.equal(s.payment_method, "cash");
+    assert.equal(s.started_by_name !== undefined, true);
+  });
+});
 
 describe("match tickets are unchanged", () => {
   it("still sells and admits a normal event ticket without a phone", async () => {

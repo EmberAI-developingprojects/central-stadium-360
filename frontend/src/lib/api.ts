@@ -43,6 +43,10 @@ import type {
   AdminRinkLive,
   RinkBoard,
   RinkOvertimeInvoice,
+  RinkCashierInfo,
+  RinkCashierLive,
+  RinkCashierSale,
+  RinkCashierSaleInput,
   RinkScanResult,
   RinkTicketView,
 } from "@cs360/shared";
@@ -213,7 +217,30 @@ export const api = {
         "POST",
         `/api/scanner/tickets/${encodeURIComponent(code)}/overtime/cash`,
       ),
+    overtimeCard: (code: string) =>
+      request<RinkTicketView>(
+        "POST",
+        `/api/scanner/tickets/${encodeURIComponent(code)}/overtime/card`,
+      ),
+    /** "Буцааж өгсөн": the skates are back. */
+    returnTicket: (code: string) =>
+      request<RinkTicketView>(
+        "POST",
+        `/api/scanner/tickets/${encodeURIComponent(code)}/return`,
+      ),
     board: () => request<RinkBoard>("GET", "/api/scanner/board"),
+    // Касс: sell rink time at the desk.
+    cashier: () => request<RinkCashierInfo>("GET", "/api/scanner/cashier"),
+    cashierLive: () => request<RinkCashierLive>("GET", "/api/scanner/cashier/live"),
+    sell: (input: RinkCashierSaleInput) =>
+      request<RinkCashierSale>("POST", "/api/scanner/cashier/sales", input),
+    sale: (id: string) =>
+      request<RinkCashierSale>("GET", `/api/scanner/cashier/sales/${encodeURIComponent(id)}`),
+    cancelSale: (id: string) =>
+      request<RinkCashierSale>(
+        "POST",
+        `/api/scanner/cashier/sales/${encodeURIComponent(id)}/cancel`,
+      ),
   },
 
   registerPhone: (input: {

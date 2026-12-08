@@ -81,7 +81,7 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
                   if (event.isRink) ...[
                     _infoRow(Icons.timer_outlined, s.rinkDuration(event.rinkDurationMinutes ?? 0)),
                     const SizedBox(height: 14),
-                    _infoRow(Icons.qr_code_scanner_rounded, s.rinkStartsAtScan),
+                    _infoRow(Icons.play_circle_outline_rounded, s.rinkStartsAtPurchase),
                     const SizedBox(height: 14),
                     _infoRow(Icons.info_outline_rounded, s.rinkOvertimeNote),
                   ] else ...[

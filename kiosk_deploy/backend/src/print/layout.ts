@@ -30,15 +30,25 @@ export interface TicketInput {
     /** Joined onto one slip with the receipt — drop rows the receipt repeats. */
     compact?: boolean;
     /**
-     * Ice rink skate rental: the zone is a skate size, the time starts at the
-     * first scan (not at a fixed date), and the skater finds themselves on the
+     * Ice rink skate rental: the zone is a skate size, the time starts at
+     * purchase (not at a fixed date), and the skater finds themselves on the
      * LED board by this day number ("007"). The phone is never printed.
      */
-    rink?: { durationMinutes: number; number?: string | null };
+    rink?: { durationMinutes: number; number?: string | null; endsAt?: string | null };
 }
 
 function rinkDuration(minutes: number): string {
     return minutes % 60 === 0 ? `${minutes / 60} цаг` : `${minutes} минут`;
+}
+
+/** HH:MM in Ulaanbaatar, whatever the box's own clock zone. */
+function ubClock(iso: string): string | null {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime()))
+        return null;
+    return new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Ulaanbaatar', hour: '2-digit', minute: '2-digit', hour12: false,
+    }).format(d);
 }
 
 /** Full receipt item as issued by POSAPI / built by cloudprint.ts. */
@@ -164,17 +174,20 @@ function rinkTicketSpec(t: TicketInput, rink: NonNullable<TicketInput['rink']>):
     blocks.push(
         { type: 'kv', k: 'Гутлын размер', v: t.zone },
         { type: 'kv', k: 'Гулгах хугацаа', v: rinkDuration(rink.durationMinutes) },
-        { type: 'kv', k: 'Тасалбар', v: t.seq ?? `${t.quantity} ширхэг` },
     );
+    const ends = rink.endsAt ? ubClock(rink.endsAt) : null;
+    if (ends)
+        blocks.push({ type: 'kv', k: 'Дуусах цаг', v: ends });
+    blocks.push({ type: 'kv', k: 'Тасалбар', v: t.seq ?? `${t.quantity} ширхэг` });
     if (t.price != null && !t.compact)
         blocks.push({ type: 'kv', k: 'Үнэ', v: mnt(t.price) });
     if (t.purchasedAt && !t.compact)
         blocks.push({ type: 'kv', k: 'Худалдан авсан', v: dt(t.purchasedAt) });
     blocks.push(
         { type: 'space', mm: 1 },
-        { type: 'text', text: 'Цаг тань орохдоо тасалбараа уншуулснаас эхэлнэ.', align: 'center', size: 'sm' },
+        { type: 'text', text: 'Цаг тань худалдан авснаас эхэлсэн.', align: 'center', size: 'sm' },
         { type: 'text', text: 'Цаг хэтэрвэл минут бүрт нэмэлт төлбөртэй.', align: 'center', size: 'sm' },
-        { type: 'text', text: 'Зөвхөн өнөөдөр хүчинтэй.', align: 'center', size: 'sm' },
+        { type: 'text', text: 'Гутлаа кассанд буцааж өгнө үү.', align: 'center', size: 'sm' },
         { type: 'space', mm: 2 },
         { type: 'qr', data: t.qrData, sizeMm: t.compact ? 34 : 38 },
         { type: 'text', text: t.code ?? t.qrData, align: 'center', size: 'md', bold: true },

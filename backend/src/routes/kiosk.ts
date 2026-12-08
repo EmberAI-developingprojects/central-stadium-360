@@ -159,6 +159,8 @@ kiosk.get("/print-jobs", async (c) => {
       "id,reference,status,items,total,payment_method,paid_at,kiosk_id,qpay_invoice_id,ebarimt_id,ebarimt_ddtd,ebarimt_qr_data,ebarimt_lottery,ebarimt_date,ebarimt_vat,ebarimt_city_tax,ebarimt_customer_tin,buyer_phone,events:events(title,start_time,kind,rink_duration_minutes)",
     )
     .eq("status", "paid")
+    // Sales at the rink cashier (Касс) are never printed by the kiosk.
+    .eq("channel", "kiosk")
     .gte("paid_at", sinceIso)
     .order("paid_at", { ascending: true });
   const kioskId = c.get("kioskId");
@@ -192,27 +194,36 @@ kiosk.get("/print-jobs", async (c) => {
     );
   }
 
-  const byOrder = new Map<string, { code: string; zone_id: string; day_no: number | null }[]>();
+  type PrintTicket = {
+    code: string;
+    zone_id: string;
+    day_no: number | null;
+    ends_at: string | null;
+    duration_minutes: number | null;
+  };
+  const byOrder = new Map<string, PrintTicket[]>();
   if (orders.length > 0) {
     const { data: tix, error: tErr } = await admin
       .from("venue_tickets")
-      .select("order_id,code,zone_id,day_no")
+      .select("order_id,code,zone_id,day_no,ends_at,duration_minutes")
       .in(
         "order_id",
         orders.map((o) => o.id),
       )
-      .eq("status", "valid");
+      // A rink ticket's time starts at purchase, so it is already 'active'.
+      .in("status", ["valid", "active"]);
     if (tErr) {
       return c.json({ ok: false, error: tErr.message } as const, 500);
     }
-    for (const t of (tix ?? []) as {
-      order_id: string;
-      code: string;
-      zone_id: string;
-      day_no: number | null;
-    }[]) {
+    for (const t of (tix ?? []) as (PrintTicket & { order_id: string })[]) {
       const list = byOrder.get(t.order_id) ?? [];
-      list.push({ code: t.code, zone_id: t.zone_id, day_no: t.day_no });
+      list.push({
+        code: t.code,
+        zone_id: t.zone_id,
+        day_no: t.day_no,
+        ends_at: t.ends_at,
+        duration_minutes: t.duration_minutes,
+      });
       list.sort((x, y) => (x.day_no ?? 0) - (y.day_no ?? 0));
       byOrder.set(t.order_id, list);
     }
@@ -252,6 +263,8 @@ kiosk.get("/print-jobs", async (c) => {
         code: t.code,
         zone_name_mn: zoneName.get(t.zone_id) ?? "",
         number: dayNumberLabel(t.day_no),
+        // Rink: the slip prints when the time is up.
+        ends_at: t.ends_at ? new Date(t.ends_at).toISOString() : null,
       })),
     };
   });

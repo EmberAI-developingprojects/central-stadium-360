@@ -1,6 +1,15 @@
 function rinkDuration(minutes) {
     return minutes % 60 === 0 ? `${minutes / 60} цаг` : `${minutes} минут`;
 }
+/** HH:MM in Ulaanbaatar, whatever the box's own clock zone. */
+function ubClock(iso) {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime()))
+        return null;
+    return new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Ulaanbaatar', hour: '2-digit', minute: '2-digit', hour12: false,
+    }).format(d);
+}
 function mnt(n) {
     return `${Math.round(n).toLocaleString('en-US')}₮`;
 }
@@ -73,12 +82,16 @@ function rinkTicketSpec(t, rink) {
         // The number is what the skater looks for on the LED board: big, first.
         blocks.push({ type: 'text', text: 'ТАНЫ ДУГААР', align: 'center', size: 'sm', bold: true }, { type: 'text', text: rink.number, align: 'center', size: 'xxl', bold: true }, { type: 'text', text: 'LED дэлгэцээс энэ дугаараар цагаа харна.', align: 'center', size: 'sm' }, { type: 'rule' });
     }
-    blocks.push({ type: 'kv', k: 'Гутлын размер', v: t.zone }, { type: 'kv', k: 'Гулгах хугацаа', v: rinkDuration(rink.durationMinutes) }, { type: 'kv', k: 'Тасалбар', v: t.seq ?? `${t.quantity} ширхэг` });
+    blocks.push({ type: 'kv', k: 'Гутлын размер', v: t.zone }, { type: 'kv', k: 'Гулгах хугацаа', v: rinkDuration(rink.durationMinutes) });
+    const ends = rink.endsAt ? ubClock(rink.endsAt) : null;
+    if (ends)
+        blocks.push({ type: 'kv', k: 'Дуусах цаг', v: ends });
+    blocks.push({ type: 'kv', k: 'Тасалбар', v: t.seq ?? `${t.quantity} ширхэг` });
     if (t.price != null && !t.compact)
         blocks.push({ type: 'kv', k: 'Үнэ', v: mnt(t.price) });
     if (t.purchasedAt && !t.compact)
         blocks.push({ type: 'kv', k: 'Худалдан авсан', v: dt(t.purchasedAt) });
-    blocks.push({ type: 'space', mm: 1 }, { type: 'text', text: 'Цаг тань орохдоо тасалбараа уншуулснаас эхэлнэ.', align: 'center', size: 'sm' }, { type: 'text', text: 'Цаг хэтэрвэл минут бүрт нэмэлт төлбөртэй.', align: 'center', size: 'sm' }, { type: 'text', text: 'Зөвхөн өнөөдөр хүчинтэй.', align: 'center', size: 'sm' }, { type: 'space', mm: 2 }, { type: 'qr', data: t.qrData, sizeMm: t.compact ? 34 : 38 }, { type: 'text', text: t.code ?? t.qrData, align: 'center', size: 'md', bold: true }, { type: 'space', mm: 14 });
+    blocks.push({ type: 'space', mm: 1 }, { type: 'text', text: 'Цаг тань худалдан авснаас эхэлсэн.', align: 'center', size: 'sm' }, { type: 'text', text: 'Цаг хэтэрвэл минут бүрт нэмэлт төлбөртэй.', align: 'center', size: 'sm' }, { type: 'text', text: 'Гутлаа кассанд буцааж өгнө үү.', align: 'center', size: 'sm' }, { type: 'space', mm: 2 }, { type: 'qr', data: t.qrData, sizeMm: t.compact ? 34 : 38 }, { type: 'text', text: t.code ?? t.qrData, align: 'center', size: 'md', bold: true }, { type: 'space', mm: 14 });
     return { title: `Ticket ${t.orderRef}`, blocks };
 }
 export function receiptSpec(r) {

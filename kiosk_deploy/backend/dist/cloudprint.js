@@ -157,6 +157,7 @@ export function startCloudPrintPoller(print = printDocument) {
                             ? {
                                 durationMinutes: order.rink_duration_minutes ?? 0,
                                 number: tk.number ?? null,
+                                endsAt: tk.ends_at ?? null,
                             }
                             : undefined,
                     }));

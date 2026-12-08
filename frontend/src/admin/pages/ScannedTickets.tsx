@@ -67,8 +67,12 @@ function overtimeText(r: AdminScannedTicket): string | null {
   const amount = `${r.overtime_minutes} мин, ${r.overtime_amount.toLocaleString("en-US")}₮`;
   if (r.overtime_paid_via === "qpay") return `${amount}, QPay`;
   if (r.overtime_paid_via === "cash") return `${amount}, бэлэн (${r.settled_by_name ?? UNKNOWN})`;
+  if (r.overtime_paid_via === "card") return `${amount}, карт (${r.settled_by_name ?? UNKNOWN})`;
   return `${amount}, төлөөгүй`;
 }
+
+/** A rink ticket's time starts at purchase; with no staff name the kiosk sold it. */
+const startedBy = (r: AdminScannedTicket) => r.used_by_name ?? (r.kind === "rink" ? "Киоск" : UNKNOWN);
 
 function Who({ at, by }: { at: string; by: string | null }) {
   return (
@@ -237,7 +241,7 @@ export default function ScannedTickets() {
                       <span className="block text-[12.5px] text-zinc-600">{zoneText(r)}</span>
                     </td>
                     <td>
-                      <Who at={r.used_at} by={r.used_by_name} />
+                      <Who at={r.used_at} by={startedBy(r)} />
                     </td>
                     <td>{r.kind !== "rink" ? "—" : r.returned_at ? <Who at={r.returned_at} by={r.returned_by_name} /> : notReturned(r)}</td>
                     <td>{overtimeText(r) ?? "—"}</td>
@@ -264,7 +268,7 @@ export default function ScannedTickets() {
                   </div>
                   {line("Код", r.code)}
                   {r.phone && line("Утас", r.phone)}
-                  {line("Оруулсан", `${friendlyWhen(r.used_at)}, ${r.used_by_name ?? UNKNOWN}`)}
+                  {line("Оруулсан", `${friendlyWhen(r.used_at)}, ${startedBy(r)}`)}
                   {r.kind === "rink" &&
                     line(
                       "Гутал хураасан",

@@ -131,7 +131,7 @@ function RinkSettings({ rink, onSaved }: { rink: AdminRink | null; onSaved: (r: 
 
       <Section title="Хугацаа">
         <Columns>
-          <NumberField label="Гулгах хугацаа" required value={form.duration} onChange={(v) => set("duration", v)} unit="минут" placeholder="120" hint="Орохдоо уншуулснаас эхэлнэ." />
+          <NumberField label="Гулгах хугацаа" required value={form.duration} onChange={(v) => set("duration", v)} unit="минут" placeholder="120" hint="Киоскоос авсан тасалбарын хугацаа. Худалдан авмагц эхэлнэ." />
           <NumberField
             label="Хэтэрсэн минут бүрийн төлбөр"
             required
@@ -217,17 +217,17 @@ const SIZE_ROW_CLS =
   "grid grid-cols-[110px_160px_110px_1fr_1fr_84px] items-center gap-4 max-[640px]:grid-cols-6 max-[640px]:items-start max-[640px]:gap-3 max-[640px]:[&>*]:col-span-2 max-[640px]:[&>*:nth-child(-n+2)]:col-span-3";
 const SIZE_LABEL_CLS = "hidden max-[640px]:block mb-1 text-[12.5px] text-zinc-600";
 
-type PayFilter = "all" | "qpay" | "card";
-const PAY_LABEL: Record<"qpay" | "card", string> = { qpay: "QPay", card: "Карт" };
+type PayFilter = "all" | "qpay" | "card" | "cash";
+const PAY_LABEL: Record<"qpay" | "card" | "cash", string> = { qpay: "QPay", card: "Карт", cash: "Бэлэн" };
 
-/** Бүгд / QPay / Карт: which kiosk payment to list. */
+/** Бүгд / QPay / Карт / Бэлэн: how the ticket was paid (cash only at the Касс). */
 function PayFilterBar({ value, onChange, rows }: { value: PayFilter; onChange: (v: PayFilter) => void; rows: AdminRinkSession[] }) {
   const count = (v: PayFilter) => (v === "all" ? rows.length : rows.filter((r) => r.payment_method === v).length);
   return (
     <div role="group" aria-label="Тасалбарыг юугаар төлснөөр шүүх" className="flex flex-wrap items-center gap-2">
       <span className="text-[13px] text-zinc-600 mr-1">Тасалбарын төлбөр:</span>
       <div className="inline-flex rounded-lg border border-[#e4e4e7] bg-zinc-50 p-0.5">
-        {(["all", "qpay", "card"] as PayFilter[]).map((v) => (
+        {(["all", "qpay", "card", "cash"] as PayFilter[]).map((v) => (
           <button
             key={v}
             type="button"
@@ -248,19 +248,19 @@ function PayFilterBar({ value, onChange, rows }: { value: PayFilter; onChange: (
 function PayBadge({ method }: { method: AdminRinkSession["payment_method"] }) {
   if (!method) return <span className="text-zinc-400">—</span>;
   return (
-    <span className={`${ADMIN_BADGE_CLS} ${method === "qpay" ? "!bg-blue-50 !text-[#1A26A0]" : "!bg-zinc-100 !text-zinc-700"}`}>
+    <span className={`${ADMIN_BADGE_CLS} ${method === "qpay" ? "!bg-blue-50 !text-[#1A26A0]" : method === "cash" ? "!bg-emerald-50 !text-emerald-800" : "!bg-zinc-100 !text-zinc-700"}`}>
       {PAY_LABEL[method]}
     </span>
   );
 }
 
-/** A time with the staff member who scanned it underneath. */
-function Scanned({ at, by }: { at: string | null; by: string | null }) {
+/** A time with the staff member underneath; `none` names who it was when nobody was. */
+function Scanned({ at, by, none = "Тодорхойгүй" }: { at: string | null; by: string | null; none?: string }) {
   if (!at) return <>—</>;
   return (
     <>
       <span className="block tabular-nums text-zinc-900">{ubClock(at)}</span>
-      <span className="block text-[12.5px] text-zinc-600">{by ?? "Тодорхойгүй"}</span>
+      <span className="block text-[12.5px] text-zinc-600">{by ?? none}</span>
     </>
   );
 }
@@ -276,7 +276,7 @@ function SessionTable({
   title: string;
   rows: AdminRinkSession[];
   now: number;
-  kind: "active" | "overdue" | "done";
+  kind: "active" | "overdue" | "done" | "waiting";
   onCash?: (s: AdminRinkSession) => void;
   /** A payment filter is on: an empty list says so. */
   filtered?: boolean;
@@ -290,7 +290,7 @@ function SessionTable({
         <div className={ADMIN_EMPTY_CLS}>
           {filtered
             ? "Энэ төлбөрөөр авсан тасалбар алга."
-            : kind === "active"
+            : kind === "active" || kind === "waiting"
               ? "Одоогоор гулгаж буй хүн алга."
               : kind === "overdue"
                 ? "Нэмэлт төлбөр төлөх хүн алга."
@@ -304,10 +304,10 @@ function SessionTable({
                 <th>Дугаар</th>
                 <th>Гутал</th>
                 <th className="max-[640px]:hidden">Төлбөр</th>
-                <th className="max-[640px]:hidden">Оруулж уншуулсан</th>
-                {kind === "active" ? <th>Дуусах</th> : <th className="max-[640px]:hidden">Гутал хурааж уншуулсан</th>}
-                <th>{kind === "active" ? "Үлдсэн" : "Нэмэлт төлбөр"}</th>
-                {kind !== "active" && <th>{kind === "overdue" ? "" : "Төлсөн"}</th>}
+                <th className="max-[640px]:hidden">Эхэлсэн (зарсан)</th>
+                {kind === "active" || kind === "waiting" ? <th>Дуусах</th> : <th className="max-[640px]:hidden">Гутал хураасан</th>}
+                <th>{kind === "active" || kind === "waiting" ? "Үлдсэн" : "Нэмэлт төлбөр"}</th>
+                {kind !== "active" && kind !== "waiting" && <th>{kind === "overdue" ? "" : "Төлсөн"}</th>}
               </tr>
             </thead>
             <tbody>
@@ -322,9 +322,11 @@ function SessionTable({
                         <PayBadge method={s.payment_method} />
                       </span>
                       <span className="hidden max-[640px]:block mt-1 text-[12.5px] text-zinc-600">
-                        Оруулсан: {ubClock(s.started_at)} {s.started_by_name ?? "тодорхойгүй"}
+                        {kind === "waiting"
+                          ? `Зарсан: ${ubClock(s.paid_at)} киоск`
+                          : `Эхэлсэн: ${ubClock(s.started_at)} ${s.started_by_name ?? "киоск"}`}
                       </span>
-                      {kind !== "active" && (
+                      {kind !== "active" && kind !== "waiting" && (
                         <span className="hidden max-[640px]:block text-[12.5px] text-zinc-600">
                           Хураасан: {ubClock(s.ended_at)} {s.ended_by_name ?? "тодорхойгүй"}
                         </span>
@@ -335,9 +337,12 @@ function SessionTable({
                       <PayBadge method={s.payment_method} />
                     </td>
                     <td className="max-[640px]:hidden">
-                      <Scanned at={s.started_at} by={s.started_by_name} />
+                      {/* Time starts at purchase: no staff name means the kiosk sold it. */}
+                      <Scanned at={kind === "waiting" ? s.paid_at : s.started_at} by={s.started_by_name} none="Киоск" />
                     </td>
-                    {kind === "active" ? (
+                    {kind === "waiting" ? (
+                      <td>—</td>
+                    ) : kind === "active" ? (
                       <td className="tabular-nums">{ubClock(s.ends_at)}</td>
                     ) : (
                       <td className="max-[640px]:hidden">
@@ -345,7 +350,9 @@ function SessionTable({
                       </td>
                     )}
                     <td className={kind === "active" && left < 0 ? "text-red-600 font-semibold" : undefined}>
-                      {kind === "active"
+                      {kind === "waiting"
+                        ? "Цаг эхлээгүй"
+                        : kind === "active"
                         ? minutesLabel(left)
                         : s.overtime_amount
                           ? `${s.overtime_minutes} мин · ${mnt(s.overtime_amount)}`
@@ -364,7 +371,7 @@ function SessionTable({
                         {s.overtime_paid_via ? (
                           <>
                             <span className={`${ADMIN_BADGE_CLS} ${ADMIN_BADGE_PAID_CLS}`}>
-                              {s.overtime_paid_via === "cash" ? "Бэлэн" : "QPay"}
+                              {PAY_LABEL[s.overtime_paid_via]}
                             </span>
                             {s.settled_by_name && <span className="block mt-0.5 text-[12.5px] text-zinc-600">{s.settled_by_name}</span>}
                           </>
@@ -454,7 +461,7 @@ export default function Rink() {
     <>
       <PageHeader title="Мөсөн гулгуур" lead="Гулгаж буй хүмүүс, хэтэрсэн хугацааны төлбөр, үнэ ба гутлын тохиргоо.">
         <Link to="/scanner" className={ADMIN_BTN_CLS}>
-          Тасалбар уншуулах, LED
+          Касс, LED
         </Link>
       </PageHeader>
 
@@ -466,17 +473,19 @@ export default function Rink() {
             {
               label: "Өнөөдөр зарсан",
               value: String(live.totals.sold_today),
-              sub: sales ? `QPay ${sales.qpay.count} · Карт ${sales.card.count}` : undefined,
+              sub: sales ? `QPay ${sales.qpay.count} · Карт ${sales.card.count} · Бэлэн ${sales.cash?.count ?? 0}` : undefined,
             },
             {
               label: "Тасалбарын орлого",
-              value: mnt((sales?.qpay.amount ?? 0) + (sales?.card.amount ?? 0)),
-              sub: sales ? `QPay ${mnt(sales.qpay.amount)} · Карт ${mnt(sales.card.amount)}` : undefined,
+              value: mnt((sales?.qpay.amount ?? 0) + (sales?.card.amount ?? 0) + (sales?.cash?.amount ?? 0)),
+              sub: sales
+                ? `QPay ${mnt(sales.qpay.amount)} · Карт ${mnt(sales.card.amount)} · Бэлэн ${mnt(sales.cash?.amount ?? 0)}`
+                : undefined,
             },
             {
               label: "Нэмэлт төлбөр",
-              value: mnt(live.totals.overtime_paid_qpay + live.totals.overtime_paid_cash),
-              sub: `QPay ${mnt(live.totals.overtime_paid_qpay)} · Бэлэн ${mnt(live.totals.overtime_paid_cash)}`,
+              value: mnt(live.totals.overtime_paid_qpay + live.totals.overtime_paid_cash + (live.totals.overtime_paid_card ?? 0)),
+              sub: `QPay ${mnt(live.totals.overtime_paid_qpay)} · Карт ${mnt(live.totals.overtime_paid_card ?? 0)} · Бэлэн ${mnt(live.totals.overtime_paid_cash)}`,
             },
           ]}
         />
@@ -486,7 +495,7 @@ export default function Rink() {
         <div className={ADMIN_TABS_CLS}>
           {(
             [
-              ["now", `Одоо${live ? ` (${live.active.length + live.overdue.length})` : ""}`],
+              ["now", `Одоо${live ? ` (${live.active.length + live.overdue.length + (live.waiting?.length ?? 0)})` : ""}`],
               ["done", `Дууссан${live ? ` (${live.done_today.length})` : ""}`],
               ["settings", "Тохиргоо"],
             ] as [TabId, string][]
@@ -500,11 +509,14 @@ export default function Rink() {
 
       {rink && live && tab === "now" && (
         <div className="flex flex-col gap-4">
-          <PayFilterBar value={pay} onChange={setPay} rows={[...live.overdue, ...live.active]} />
+          <PayFilterBar value={pay} onChange={setPay} rows={[...live.overdue, ...live.active, ...(live.waiting ?? [])]} />
           {live.overdue.length > 0 && (
             <SessionTable title="Нэмэлт төлбөр төлөх хүмүүс" rows={byPay(live.overdue)} now={now} kind="overdue" onCash={onCash} filtered={filtered} />
           )}
           <SessionTable title="Мөсөн дээр" rows={byPay(live.active)} now={now} kind="active" filtered={filtered} />
+          {(live.waiting?.length ?? 0) > 0 && (
+            <SessionTable title="Зарагдсан, цаг эхлээгүй" rows={byPay(live.waiting)} now={now} kind="waiting" filtered={filtered} />
+          )}
         </div>
       )}
       {rink && live && tab === "done" && (

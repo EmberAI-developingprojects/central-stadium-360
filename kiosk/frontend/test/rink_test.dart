@@ -121,6 +121,15 @@ void main() {
       expect(KioskTicket.fromJson({'code': 'NS-2', 'zone_name_mn': 'VIP', 'zone_name_en': 'VIP'}).number, isNull);
       expect(KioskTicket.fromJson({'code': 'NS-3', 'zone_name_mn': '38', 'zone_name_en': '', 'number': null}).number, isNull);
     });
+
+    test('the end time reads in Ulaanbaatar time; none when missing or bad', () {
+      KioskTicket tk(Object? endsAt) =>
+          KioskTicket.fromJson({'code': 'NS-1', 'zone_name_mn': '38', 'zone_name_en': '', 'ends_at': endsAt});
+      expect(tk('2026-12-07T04:05:00.000Z').endsAtClock, '12:05');
+      expect(tk('2026-12-07T16:30:00Z').endsAtClock, '00:30');
+      expect(tk(null).endsAtClock, isNull);
+      expect(tk('nope').endsAtClock, isNull);
+    });
   });
 
   testWidgets('the rink confirmation shows the day number big, and no phone', (tester) async {
@@ -135,13 +144,14 @@ void main() {
       'status': 'paid',
       'total': 15000,
       'tickets': [
-        {'code': 'NS-ABC', 'zone_name_mn': '38', 'zone_name_en': 'Size 38', 'number': '042'},
+        {'code': 'NS-ABC', 'zone_name_mn': '38', 'zone_name_en': 'Size 38', 'number': '042', 'ends_at': '2026-12-07T06:40:00Z'},
       ],
     });
     await tester.pumpWidget(MaterialApp(home: AppLang(child: ConfirmationScreen(order: order, result: result))));
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('042'), findsOneWidget);
     expect(find.text(S(Lang.mn).rinkNumberLabel), findsOneWidget);
+    expect(find.text('14:40-д дуусна'), findsOneWidget);
     expect(find.textContaining('99112234'), findsNothing);
     expect(find.textContaining('9911'), findsNothing);
     await tester.pumpWidget(const SizedBox());

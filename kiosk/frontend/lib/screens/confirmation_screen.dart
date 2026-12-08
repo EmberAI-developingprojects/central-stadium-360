@@ -413,6 +413,11 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
                   height: 1.0,
                   fontWeight: FontWeight.w800,
                   fontFeatures: const [FontFeature.tabularFigures()])),
+          if (t.endsAtClock != null) ...[
+            const SizedBox(height: 8),
+            Text(s.rinkEndsAt(t.endsAtClock!),
+                style: KioskText.title.copyWith(fontSize: 30, fontWeight: FontWeight.w700)),
+          ],
           const SizedBox(height: 6),
           Text(s.rinkNumberHint,
               textAlign: TextAlign.center,

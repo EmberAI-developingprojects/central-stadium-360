@@ -1,0 +1,187 @@
+import type {
+  PaymentMethod,
+  QPayInvoiceLink,
+  RinkCashierInfo,
+  RinkCashierSale,
+  RinkCashierSaleInput,
+  RinkTicketView,
+  TicketStatus,
+} from "@cs360/shared";
+import { getDb } from "./db";
+import { getRinkTicket, maskPhone } from "./rink";
+import {
+  cancelPendingOrder,
+  createKioskOrder,
+  getKioskOrderStatus,
+  settleOrderNow,
+  type VenueResult,
+} from "./venue";
+
+// The rink cashier (Касс) on the scanner web: staff type the phone, pick the
+// size and the hours, and take QPay, card or cash. No QR is scanned: the
+// skater's time starts as soon as the sale is paid.
+
+export const RINK_CASHIER_MAX_HOURS = 8;
+
+const NO_DB = { ok: false as const, error: "supabase_not_configured", status: 503 };
+
+type CurrentRink = { id: string; title: string; overtime_per_minute: number | null };
+
+/** The rink on sale: shown on the kiosk and not expired; the newest if several. */
+async function currentRink(): Promise<CurrentRink | null> {
+  const d = getDb();
+  if (!d) return null;
+  const { rows } = await d.query<CurrentRink>(
+    `SELECT id, title, rink_overtime_per_minute AS overtime_per_minute
+       FROM public.events
+      WHERE kind = 'rink' AND coalesce(show_on_kiosk, true) AND status <> 'expired'
+      ORDER BY created_at DESC
+      LIMIT 1`,
+  );
+  return rows[0] ?? null;
+}
+
+export async function getCashierInfo(): Promise<VenueResult<RinkCashierInfo>> {
+  const d = getDb();
+  if (!d) return NO_DB;
+  const rink = await currentRink();
+  if (!rink) return { ok: true, data: { rink: null, sizes: [], max_hours: RINK_CASHIER_MAX_HOURS } };
+  const { rows } = await d.query<{ id: string; name_mn: string; price: number; capacity: number; sold: number }>(
+    `SELECT id, name_mn, price, capacity, sold FROM public.zones
+      WHERE event_id = $1 AND capacity > 0`,
+    [rink.id],
+  );
+  const num = (s: string) => {
+    const n = Number.parseFloat(s.replace(",", "."));
+    return Number.isFinite(n) ? n : Number.MAX_VALUE;
+  };
+  rows.sort((a, b) => num(a.name_mn) - num(b.name_mn) || a.name_mn.localeCompare(b.name_mn));
+  return {
+    ok: true,
+    data: {
+      rink: { id: rink.id, title: rink.title, overtime_per_minute: rink.overtime_per_minute ?? 0 },
+      sizes: rows.map((z) => ({
+        zone_id: z.id,
+        size: z.name_mn,
+        price: z.price,
+        available: Math.max(0, z.capacity - z.sold),
+      })),
+      max_hours: RINK_CASHIER_MAX_HOURS,
+    },
+  };
+}
+
+type SaleRow = {
+  id: string;
+  status: TicketStatus;
+  payment_method: PaymentMethod;
+  total: number;
+  paid_at: string | null;
+  buyer_phone: string | null;
+  items: { zone_name_mn: string; hours?: number }[];
+  channel: string;
+};
+
+async function loadSale(orderId: string): Promise<SaleRow | null> {
+  const d = getDb();
+  if (!d) return null;
+  const { rows } = await d.query<SaleRow>(
+    `SELECT id, status, payment_method, total, paid_at, buyer_phone, items, channel
+       FROM public.venue_orders WHERE id = $1`,
+    [orderId],
+  );
+  return rows[0] ?? null;
+}
+
+async function saleView(
+  row: SaleRow,
+  qr: { qr_text?: string; urls?: QPayInvoiceLink[] } = {},
+): Promise<RinkCashierSale> {
+  let ticket: RinkTicketView | null = null;
+  if (row.status === "paid") {
+    const d = getDb()!;
+    const { rows } = await d.query<{ code: string }>(
+      `SELECT code FROM public.venue_tickets WHERE order_id = $1 ORDER BY day_no NULLS LAST LIMIT 1`,
+      [row.id],
+    );
+    if (rows[0]) {
+      const t = await getRinkTicket(rows[0].code);
+      if (t.ok) ticket = t.data;
+    }
+  }
+  const item = row.items?.[0];
+  return {
+    order_id: row.id,
+    status: row.status,
+    method: row.payment_method,
+    amount: row.total,
+    size: item?.zone_name_mn ?? "",
+    hours: item?.hours ?? 1,
+    qr_text: row.status === "pending" ? qr.qr_text ?? null : null,
+    urls: row.status === "pending" ? qr.urls ?? [] : [],
+    paid_at: row.paid_at ? new Date(row.paid_at).toISOString() : null,
+    ticket,
+    phone_masked: maskPhone(row.buyer_phone),
+  };
+}
+
+/** One pair for one skater. Card and cash are paid at once; QPay waits for the QR. */
+export async function createCashierSale(
+  input: RinkCashierSaleInput,
+  staffId: string,
+): Promise<VenueResult<RinkCashierSale>> {
+  if (!getDb()) return NO_DB;
+  const rink = await currentRink();
+  if (!rink) return { ok: false, error: "no_rink_on_sale", status: 409 };
+  const created = await createKioskOrder(
+    {
+      event_id: rink.id,
+      items: [{ zone_id: input.zone_id, qty: 1 }],
+      method: input.method,
+      buyer_phone: input.phone,
+    },
+    { channel: "cashier", soldBy: staffId, hours: input.hours },
+  );
+  if (!created.ok) return created;
+  const orderId = created.data.order_id;
+  if (input.method !== "qpay") {
+    const settled = await settleOrderNow(orderId);
+    if (!settled.ok) return settled;
+  }
+  const row = await loadSale(orderId);
+  if (!row) return { ok: false, error: "not_found", status: 404 };
+  return {
+    ok: true,
+    data: await saleView(row, { qr_text: created.data.qr_text, urls: created.data.urls }),
+  };
+}
+
+async function cashierRow(orderId: string): Promise<VenueResult<SaleRow>> {
+  const row = await loadSale(orderId);
+  if (!row || row.channel !== "cashier") return { ok: false, error: "not_found", status: 404 };
+  return { ok: true, data: row };
+}
+
+/** Poll a QPay sale; paid, it carries the ticket with its number and end time. */
+export async function getCashierSale(orderId: string): Promise<VenueResult<RinkCashierSale>> {
+  if (!getDb()) return NO_DB;
+  const found = await cashierRow(orderId);
+  if (!found.ok) return found;
+  if (found.data.status === "pending") {
+    const st = await getKioskOrderStatus(orderId);
+    if (!st.ok) return st;
+  }
+  const row = await loadSale(orderId);
+  return { ok: true, data: await saleView(row!) };
+}
+
+/** The customer will not pay by QPay: the QR is cancelled, the pair is back on the shelf. */
+export async function cancelCashierSale(orderId: string): Promise<VenueResult<RinkCashierSale>> {
+  if (!getDb()) return NO_DB;
+  const found = await cashierRow(orderId);
+  if (!found.ok) return found;
+  const res = await cancelPendingOrder(orderId);
+  if (!res.ok) return res;
+  const row = await loadSale(orderId);
+  return { ok: true, data: await saleView(row!) };
+}

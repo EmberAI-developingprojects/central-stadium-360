@@ -13,6 +13,7 @@ import type {
 } from "@cs360/shared";
 import { getDb } from "./db";
 import {
+  cancelInvoice,
   checkInvoicePayment,
   createEbarimt,
   createEbarimtV3,
@@ -26,7 +27,7 @@ import {
 } from "./qpay";
 import { buildKioskCallbackUrl, getCallbackSecret } from "./qpay-signature";
 import { publishedOn, withChannelFallback } from "./event-channels";
-import { dayNumberLabel, normalizeRinkPhone, numberRinkTickets } from "./rink";
+import { activateRinkOrder, dayNumberLabel, normalizeRinkPhone } from "./rink";
 
 const KIOSK_SALE_GRACE_MS = 12 * 60 * 60 * 1000;
 
@@ -68,8 +69,18 @@ function backendUrl(): string {
   );
 }
 
+/** How a sale was made, when it is not a plain kiosk sale. */
+export interface SaleOptions {
+  /** The rink cashier on the scanner web: never printed by the kiosk. */
+  channel?: "kiosk" | "cashier";
+  soldBy?: string | null;
+  /** Rink only: hours bought; the size's price is per hour. */
+  hours?: number;
+}
+
 export async function createKioskOrder(
   input: KioskCreateOrderInput,
+  opts: SaleOptions = {},
 ): Promise<VenueResult<KioskCreateOrderResponse>> {
   const admin = getDb();
   if (!admin)
@@ -104,6 +115,12 @@ export async function createKioskOrder(
   if (event.kind === "rink") {
     buyerPhone = normalizeRinkPhone(buyerPhone);
     if (!buyerPhone) return { ok: false, error: "phone_required", status: 400 };
+  }
+  const hours = event.kind === "rink" && opts.hours ? opts.hours : null;
+  if (opts.hours && !hours) return { ok: false, error: "invalid_input", status: 400 };
+  // Cash is taken by the cashier only.
+  if (input.method === "cash" && opts.channel !== "cashier") {
+    return { ok: false, error: "invalid_input", status: 400 };
   }
 
   const zoneIds = [...new Set(items.map((i) => i.zone_id))];
@@ -140,7 +157,8 @@ export async function createKioskOrder(
       zone_name_mn: z.name_mn,
       zone_name_en: z.name_en,
       qty: i.qty,
-      unit_price: z.price,
+      unit_price: hours ? z.price * hours : z.price,
+      ...(hours ? { hours } : {}),
     };
   });
   const total = orderItems.reduce((s, it) => s + it.qty * it.unit_price, 0);
@@ -157,13 +175,15 @@ export async function createKioskOrder(
     buyer_phone: buyerPhone,
     kiosk_id: input.kiosk_id ?? null,
     ebarimt_customer_tin: input.customer_tin?.trim() || null,
+    channel: opts.channel ?? "kiosk",
+    sold_by: opts.soldBy ?? null,
   });
   if (insErr) {
     await releaseItems(reserved);
     return { ok: false, error: "order_insert_failed", status: 500 };
   }
 
-  if (input.method === "card") {
+  if (input.method === "card" || input.method === "cash") {
     return { ok: true, data: { order_id: orderId, reference: orderId, total } };
   }
 
@@ -177,12 +197,18 @@ export async function createKioskOrder(
     return { ok: false, error: "qpay_callback_secret_missing", status: 503 };
   }
   try {
+    const cashier = opts.channel === "cashier";
+    // What the customer reads in their bank app: no event name for the rink cashier.
+    const rinkLabel = (it: VenueOrderItem) =>
+      `Мөсөн гулгуур, размер ${it.zone_name_mn}${it.hours ? `, ${it.hours} цаг` : ""}`;
     const invoice = await createInvoice({
       senderInvoiceNo: orderId,
-      receiverCode: input.kiosk_id ?? "KIOSK",
-      branchCode: input.kiosk_id ?? "KIOSK",
+      receiverCode: cashier ? "RINK" : input.kiosk_id ?? "KIOSK",
+      branchCode: cashier ? "RINK" : input.kiosk_id ?? "KIOSK",
       amountMnt: total,
-      description: [
+      description: cashier
+        ? `${orderItems.map(rinkLabel).join("; ")}, Төв цэнгэлдэх хүрээлэн`.slice(0, 250)
+        : [
         event.title,
         orderItems.map((it) => `${it.zone_name_mn} x${it.qty}`).join(", "),
         "Төв цэнгэлдэх хүрээлэн",
@@ -190,7 +216,7 @@ export async function createKioskOrder(
         .join(" — ")
         .slice(0, 250),
       lines: orderItems.map((it) => ({
-        description: `${event.title} — ${it.zone_name_mn}`,
+        description: cashier ? rinkLabel(it) : `${event.title} — ${it.zone_name_mn}`,
         qty: it.qty,
         unitPrice: it.unit_price,
         note: it.zone_name_en || undefined,
@@ -357,17 +383,21 @@ async function settleOrder(order: DbVenueOrder): Promise<KioskOrderStatus> {
         mintErr.message.slice(0, 300),
       );
     } else {
-      // Rink: the day's short numbers. A failure here must not lose the sale;
-      // the ticket still works by its QR, just without a number.
+      // Rink: the day's short number, and the clock starts now. A failure
+      // here must not lose the sale; staff can still find the ticket.
       try {
-        const numbers = await numberRinkTickets(order.id);
+        const started = await activateRinkOrder(order.id);
         for (const t of out) {
-          const n = numbers.get(t.code);
-          if (n != null) t.number = dayNumberLabel(n);
+          const s = started.get(t.code);
+          if (s) {
+            t.number = dayNumberLabel(s.day_no);
+            t.ends_at = s.ends_at;
+          }
         }
-        if (numbers.size > 0) out.sort((x, y) => (numbers.get(x.code) ?? 0) - (numbers.get(y.code) ?? 0));
+        if (started.size > 0)
+          out.sort((x, y) => (started.get(x.code)?.day_no ?? 0) - (started.get(y.code)?.day_no ?? 0));
       } catch (err) {
-        console.error("rink_day_number_failed", order.id, String(err).slice(0, 300));
+        console.error("rink_activate_failed", order.id, String(err).slice(0, 300));
       }
     }
   }
@@ -490,7 +520,7 @@ async function loadOrderView(order: DbVenueOrder): Promise<KioskOrderStatus> {
   const admin = getDb()!;
   const { data: tickets } = await admin
     .from("venue_tickets")
-    .select("code,zone_id,day_no")
+    .select("code,zone_id,day_no,ends_at")
     .eq("order_id", order.id);
   const names = new Map(order.items.map((it) => [it.zone_id, it] as const));
   const out: KioskTicketOut[] = (tickets ?? []).map((t) => {
@@ -500,6 +530,7 @@ async function loadOrderView(order: DbVenueOrder): Promise<KioskOrderStatus> {
       zone_name_mn: it?.zone_name_mn ?? "",
       zone_name_en: it?.zone_name_en ?? "",
       ...(t.day_no != null ? { number: dayNumberLabel(t.day_no) } : {}),
+      ...(t.ends_at ? { ends_at: new Date(t.ends_at).toISOString() } : {}),
     };
   });
   // Rink tickets in number order, as they were printed.
@@ -565,6 +596,51 @@ async function failOrder(
   await releaseItems(reserved);
   const admin = getDb();
   if (admin) await admin.from("venue_orders").delete().eq("id", orderId);
+}
+
+/** Cashier: a card or cash sale is paid the moment it is made. */
+export async function settleOrderNow(orderId: string): Promise<VenueResult<KioskOrderStatus>> {
+  const order = await loadOrder(orderId);
+  if (!order) return { ok: false, error: "not_found", status: 404 };
+  if (order.status === "paid") return { ok: true, data: await loadOrderView(order) };
+  if (order.status !== "pending") return { ok: false, error: "order_not_pending", status: 409 };
+  return { ok: true, data: await settleOrder(order) };
+}
+
+/**
+ * Cashier: the customer will not pay by QPay after all. The invoice is
+ * cancelled and the pair goes back on sale; money that already arrived wins.
+ */
+export async function cancelPendingOrder(orderId: string): Promise<VenueResult<KioskOrderStatus>> {
+  const admin = getDb();
+  if (!admin) return { ok: false, error: "supabase_not_configured", status: 503 };
+  const status = await getKioskOrderStatus(orderId);
+  if (!status.ok || status.data.status !== "pending") return status;
+  const order = await loadOrder(orderId);
+  if (!order) return { ok: false, error: "not_found", status: 404 };
+  if (order.qpay_invoice_id && isQPayConfigured()) {
+    try {
+      await cancelInvoice(order.qpay_invoice_id);
+    } catch (err) {
+      // Refused: most likely paid a moment ago. Check once more.
+      const again = await getKioskOrderStatus(orderId);
+      if (again.ok && again.data.status === "paid") return again;
+      console.error("venue_order_cancel_failed", orderId, String(err).slice(0, 200));
+      return { ok: false, error: "qpay_cancel_failed", status: 502 };
+    }
+  }
+  const { data: won } = await admin
+    .from("venue_orders")
+    .update({ status: "cancelled" })
+    .eq("id", orderId)
+    .eq("status", "pending")
+    .select("id")
+    .maybeSingle();
+  if (won) {
+    await releaseItems(order.items.map((it) => ({ zone_id: it.zone_id, qty: it.qty })));
+  }
+  const fresh = await loadOrder(orderId);
+  return { ok: true, data: toView(fresh ?? order, []) };
 }
 
 async function failOrderRow(order: DbVenueOrder): Promise<void> {

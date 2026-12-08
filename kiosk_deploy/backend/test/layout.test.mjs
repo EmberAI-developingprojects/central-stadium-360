@@ -34,10 +34,18 @@ test('a rink slip shows the day number big, size and duration, and no phone', ()
     const idx = (pred) => spec.blocks.findIndex(pred);
     assert.ok(idx((b) => b.text === '007') < idx((b) => b.type === 'kv'));
     assert.ok(texts(spec).includes('МӨСӨН ГУЛГУУРЫН ТАСАЛБАР'));
-    assert.ok(texts(spec).some((t) => t.includes('уншуулснаас эхэлнэ')));
+    assert.ok(texts(spec).some((t) => t.includes('худалдан авснаас эхэлсэн')));
+    assert.ok(!texts(spec).some((t) => t.includes('уншуулснаас')), 'old wording: time no longer starts at a scan');
     assert.ok(!JSON.stringify(spec).match(/\d{2}\*{3}\d{3}/), 'a masked phone on the slip');
     const qr = spec.blocks.find((b) => b.type === 'qr');
     assert.equal(qr.data, base.qrData);
+});
+
+test('a rink slip prints when the time is up, in Ulaanbaatar time', () => {
+    const spec = ticketSpec({ ...base, rink: { durationMinutes: 120, number: '007', endsAt: '2026-11-26T04:05:00Z' } });
+    assert.equal(kv(spec)['Дуусах цаг'], '12:05');
+    assert.equal(kv(ticketSpec({ ...base, rink: { durationMinutes: 120, number: '007' } }))['Дуусах цаг'], undefined);
+    assert.equal(kv(ticketSpec({ ...base, rink: { durationMinutes: 120, endsAt: 'nope' } }))['Дуусах цаг'], undefined);
 });
 
 test('a rink slip without a number (sold before numbers) still prints', () => {

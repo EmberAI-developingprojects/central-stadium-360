@@ -323,7 +323,8 @@ export interface PaymentStatus {
   paid_amount: number;
 }
 
-export type PaymentMethod = "qpay" | "card";
+/** Cash is taken only at the rink cashier (Касс), never at the kiosk. */
+export type PaymentMethod = "qpay" | "card" | "cash";
 export type VenueTicketStatus =
   | "valid"
   | "used"
@@ -373,6 +374,8 @@ export interface VenueOrderItem {
   zone_name_en: string;
   qty: number;
   unit_price: number;
+  /** Rink cashier: hours bought; unit_price is then the size's price × hours. */
+  hours?: number;
 }
 
 export interface DbVenueOrder {
@@ -463,6 +466,8 @@ export interface KioskTicketOut {
   zone_name_en: string;
   /** Rink only: the day's short number ("007"), printed big and shown on the LED board. */
   number?: string | null;
+  /** Rink only: when the skating time ends (it starts at purchase). */
+  ends_at?: string | null;
 }
 
 export interface KioskOrderStatus {
@@ -626,8 +631,8 @@ export interface AdminScannedTicket {
   status: VenueTicketStatus;
   overtime_minutes: number | null;
   overtime_amount: number | null;
-  overtime_paid_via: "qpay" | "cash" | null;
-  /** Who took the overtime in cash. */
+  overtime_paid_via: "qpay" | "cash" | "card" | null;
+  /** Who took the overtime in cash or by card. */
   settled_by_name: string | null;
 }
 
@@ -664,7 +669,7 @@ export interface RinkTicketView {
   remaining_minutes: number | null;
   overtime_minutes: number | null;
   overtime_amount: number | null;
-  overtime_paid_via: "qpay" | "cash" | null;
+  overtime_paid_via: "qpay" | "cash" | "card" | null;
   overtime_paid_at: string | null;
 }
 
@@ -736,8 +741,8 @@ export interface AdminRinkInput {
 
 export interface AdminRinkSession extends RinkTicketView {
   phone: string | null;
-  /** How the ticket was paid for at the kiosk. */
-  payment_method: "qpay" | "card" | null;
+  /** How the ticket was paid for (kiosk: QPay or card; cashier: also cash). */
+  payment_method: PaymentMethod | null;
   paid_at: string | null;
   started_by_name: string | null;
   ended_by_name: string | null;
@@ -748,15 +753,67 @@ export interface AdminRinkLive {
   server_time: string;
   active: AdminRinkSession[];
   overdue: AdminRinkSession[];
+  /** Paid today but the time never started (sold before time began at purchase). */
+  waiting: AdminRinkSession[];
   /** Today's (Ulaanbaatar) finished sessions, newest first. */
   done_today: AdminRinkSession[];
   totals: {
     sold_today: number;
-    /** Today's ticket sales by kiosk payment: tickets and money taken. */
-    sales: Record<"qpay" | "card", { count: number; amount: number }>;
+    /** Today's ticket sales by payment (kiosk and cashier): tickets and money taken. */
+    sales: Record<PaymentMethod, { count: number; amount: number }>;
     on_ice: number;
     overdue: number;
     overtime_paid_qpay: number;
     overtime_paid_cash: number;
+    overtime_paid_card: number;
   };
+}
+
+// ---------------------------------------------------------------- rink cashier
+
+export interface RinkCashierSize {
+  zone_id: string;
+  size: string;
+  /** Price of one hour in this size. */
+  price: number;
+  /** Pairs on the shelf right now. */
+  available: number;
+}
+
+export interface RinkCashierInfo {
+  /** The rink on sale; null when there is none. */
+  rink: { id: string; title: string; overtime_per_minute: number } | null;
+  sizes: RinkCashierSize[];
+  /** Hours the cashier may sell in one go. */
+  max_hours: number;
+}
+
+export interface RinkCashierSaleInput {
+  phone: string;
+  zone_id: string;
+  hours: number;
+  method: PaymentMethod;
+}
+
+/** One cashier sale, as the Касс page follows it from QR to the printed-style slip. */
+export interface RinkCashierSale {
+  order_id: string;
+  status: TicketStatus;
+  method: PaymentMethod;
+  amount: number;
+  size: string;
+  hours: number;
+  /** QPay only, while waiting. */
+  qr_text: string | null;
+  urls: QPayInvoiceLink[];
+  paid_at: string | null;
+  /** Once paid: the skater's ticket, its number and end time. */
+  ticket: RinkTicketView | null;
+  phone_masked: string | null;
+}
+
+export interface RinkCashierLive {
+  server_time: string;
+  /** On the ice or late (and today's never-started ones), by number. No phones. */
+  tickets: RinkTicketView[];
 }

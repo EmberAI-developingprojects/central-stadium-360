@@ -346,8 +346,8 @@ export default function Scan() {
   return (
     <>
       <PageHeader title="Тасалбар шалгах" lead="Хаалган дээр тасалбарын QR кодыг уншуулна. Нэг тасалбараар нэг л удаа орно.">
-        <Link to="/scanner/scan" className={ADMIN_BTN_CLS}>
-          Мөсөн гулгуур уншуулах
+        <Link to="/scanner/kass" className={ADMIN_BTN_CLS}>
+          Мөсөн гулгуурын касс
         </Link>
       </PageHeader>
 
