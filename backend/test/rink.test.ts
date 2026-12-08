@@ -1580,7 +1580,7 @@ describe("cashier", () => {
     assert.ok(!jobs.json.data.some((j: { order_id: string }) => j.order_id === res.json.data.order_id));
   });
 
-  it("lists who is on the ice and who owes, by number and without phones", async () => {
+  it("lists who is on the ice and who owes, by number, with the phone to call them", async () => {
     const rink = await cashierRink();
     const a = (await sell({ phone: "88550001", zone_id: zoneOf(rink, "38"), hours: 2, method: "cash" })).json.data.ticket;
     const [b] = await buy(rink, "38", 1, "88550002");
@@ -1591,8 +1591,9 @@ describe("cashier", () => {
     const tickets = live.json.data.tickets as { code: string; status: string; number: string }[];
     assert.equal(tickets.find((t) => t.code === a.code)!.status, "active");
     assert.equal(tickets.find((t) => t.code === b)!.status, "overdue");
-    const raw = JSON.stringify(live.json);
-    assert.ok(!raw.includes("88550001") && !raw.includes("88550002") && !raw.includes("phone"));
+    const phones = tickets as unknown as { code: string; phone: string }[];
+    assert.equal(phones.find((t) => t.code === a.code)!.phone, "88550001");
+    assert.equal(phones.find((t) => t.code === b)!.phone, "88550002");
     const nums = tickets.map((t) => Number(t.number));
     assert.deepEqual(nums, [...nums].sort((x, y) => x - y));
     assert.equal((await call(app, "GET", "/scanner/cashier/live", { token: customer.token })).status, 403);
@@ -1679,7 +1680,7 @@ describe("cashier", () => {
       const cashier1 = (await call(app, "GET", "/scanner/cashier/live", { token: scanner.token })).json.data;
       const row = cashier1.tickets.find((t: { code: string }) => t.code === code);
       assert.equal(row.status, "valid");
-      assert.equal(row.phone, undefined, "no phone at the cashier");
+      assert.equal(row.phone, "99112234", "the cashier sees the phone to call");
       await ret(code);
       const admin2 = (await call(app, "GET", "/admin/rink/live", { token: admin.token })).json.data;
       assert.ok(!admin2.waiting.some((s: { code: string }) => s.code === code));

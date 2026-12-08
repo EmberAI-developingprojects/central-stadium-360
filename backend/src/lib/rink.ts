@@ -436,7 +436,8 @@ export async function rinkCashierLive(): Promise<VenueResult<RinkCashierLive>> {
   const { rows: nowRows } = await d.query<{ now: string }>(`SELECT now() AS now`);
   return {
     ok: true,
-    data: { server_time: iso(nowRows[0].now)!, tickets: rows.map(toView) },
+    // Staff call a skater who stays on past the end, so the phone is shown here (never on the LED board).
+    data: { server_time: iso(nowRows[0].now)!, tickets: rows.map((r) => ({ ...toView(r), phone: r.buyer_phone })) },
   };
 }
 

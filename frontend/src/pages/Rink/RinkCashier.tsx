@@ -4,6 +4,7 @@ import { QRCodeSVG } from "qrcode.react";
 import type {
   PaymentMethod,
   RinkCashierInfo,
+  RinkCashierLive,
   RinkCashierSale,
   RinkOvertimeInvoice,
   RinkTicketView,
@@ -73,7 +74,7 @@ export default function RinkCashier() {
   const [tab, setTab] = useState<"sell" | "ice">("sell");
   const [info, setInfo] = useState<RinkCashierInfo | null>(null);
   const [infoError, setInfoError] = useState("");
-  const [live, setLive] = useState<{ server_time: string; tickets: RinkTicketView[] } | null>(null);
+  const [live, setLive] = useState<RinkCashierLive | null>(null);
 
   const loadInfo = useCallback(async () => {
     const res = await api.scanner.cashier();
@@ -519,7 +520,7 @@ function IcePanel({
   reload,
   perMinute,
 }: {
-  live: { server_time: string; tickets: RinkTicketView[] } | null;
+  live: RinkCashierLive | null;
   reload: () => Promise<void>;
   perMinute: number;
 }) {
@@ -542,11 +543,16 @@ function IcePanel({
     const q = query.replace(/\D+/g, "");
     return (live?.tickets ?? [])
       .filter((t) => !gone.has(t.code) || t.status === "overdue")
-      .filter((t) => !q || (t.number ?? "").includes(q));
+      .filter((t) => !q || (q.length <= 3 ? (t.number ?? "").includes(q) : (t.phone ?? "").includes(q)));
   }, [live, query, gone]);
   const overdue = list.filter((t) => t.status === "overdue");
   // A ticket sold before time started at purchase may still be waiting to start.
-  const active = list.filter((t) => t.status === "active" || t.status === "valid");
+  const active = list
+    .filter((t) => t.status === "active" || t.status === "valid")
+    // Past their end first, the latest on top, so staff call them; then by number.
+    .map((t) => ({ t, left: t.status === "active" && t.ends_at ? minutesLeft(t.ends_at, now) : 1 }))
+    .sort((a, b) => (a.left < 0 || b.left < 0 ? a.left - b.left : 0))
+    .map((x) => x.t);
 
   const giveBack = async (t: RinkTicketView) => {
     if (busyCode) return;
@@ -573,9 +579,9 @@ function IcePanel({
     <div className="flex flex-col gap-4">
       <input
         value={query}
-        onChange={(e) => setQuery(e.target.value.replace(/\D+/g, "").slice(0, 4))}
+        onChange={(e) => setQuery(e.target.value.replace(/\D+/g, "").slice(0, 8))}
         inputMode="numeric"
-        placeholder="Дугаараар хайх (жишээ нь 25)"
+        placeholder="Дугаар эсвэл утсаар хайх"
         className="rounded-xl bg-white border border-solid border-zinc-300 px-4 py-3 text-[18px] text-zinc-950 placeholder:text-zinc-400 font-[inherit]"
       />
       {toast && (
@@ -605,6 +611,7 @@ function IcePanel({
                     Размер {t.size} · {t.overtime_minutes} минут хэтэрсэн
                   </span>
                   <span className="block text-[20px] font-extrabold">{mnt(t.overtime_amount)}</span>
+                  {t.phone && <PhoneLink phone={t.phone} />}
                 </span>
                 <span className="text-[14px] font-semibold underline">{open === t.code ? "Хаах" : "Төлүүлэх"}</span>
               </button>
@@ -654,6 +661,7 @@ function IcePanel({
                   <span className="sr-only">Размер </span>
                   {waiting ? t.size : `${t.size} · ${ubClock(t.ends_at)}`}
                 </span>
+                {t.phone && <PhoneLink phone={t.phone} strong={left < 0} />}
               </span>
               <button
                 type="button"
@@ -668,6 +676,23 @@ function IcePanel({
         })}
       </section>
     </div>
+  );
+}
+
+/** The skater's phone; a tap calls them (to bring back skates past the end). */
+function PhoneLink({ phone, strong }: { phone: string; strong?: boolean }) {
+  return (
+    <a
+      href={`tel:${phone}`}
+      onClick={(e) => e.stopPropagation()}
+      className={`inline-flex items-center gap-1 mt-0.5 text-[15px] tabular-nums no-underline ${strong ? "font-bold text-red-700" : "font-semibold text-zinc-800"}`}
+      aria-label={`${phone} руу залгах`}
+    >
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z" />
+      </svg>
+      {phone}
+    </a>
   );
 }
 

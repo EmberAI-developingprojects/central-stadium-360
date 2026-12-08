@@ -818,6 +818,6 @@ export interface RinkCashierSale {
 
 export interface RinkCashierLive {
   server_time: string;
-  /** On the ice or late (and today's never-started ones), by number. No phones. */
-  tickets: RinkTicketView[];
+  /** On the ice or late (and today's never-started ones), by number, with the phone to call a late skater. */
+  tickets: (RinkTicketView & { phone: string | null })[];
 }
