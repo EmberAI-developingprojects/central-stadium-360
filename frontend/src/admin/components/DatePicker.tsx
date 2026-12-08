@@ -9,6 +9,11 @@ type Props = {
   required?: boolean;
   className?: string;
   allowPast?: boolean;
+  /** Latest day that can be picked (YYYY-MM-DD); later days are greyed out. */
+  max?: string;
+  /** Show "Цэвэрлэх" (empty the value). Off where a day is always needed. */
+  clearable?: boolean;
+  "aria-label"?: string;
 };
 
 const WEEKDAYS = ["Дав", "Мяг", "Лха", "Пүр", "Баа", "Бям", "Ням"];
@@ -64,6 +69,9 @@ export default function DatePicker({
   required,
   className,
   allowPast = false,
+  max,
+  clearable = true,
+  "aria-label": ariaLabel,
 }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -172,8 +180,13 @@ export default function DatePicker({
   const selectedYmd = selected ? toYmd(selected) : "";
   const todayYmd = toYmd(today);
 
+  const maxDate = max ? fromYmd(max) : null;
+  const afterMax = (d: Date) => !!maxDate && d.getTime() > maxDate.getTime();
+  const nextMonthBlocked = !!maxDate && (viewYear > maxDate.getFullYear() || (viewYear === maxDate.getFullYear() && viewMonth >= maxDate.getMonth()));
+
   const pick = (d: Date) => {
     if (!allowPast && d.getTime() < today.getTime()) return;
+    if (afterMax(d)) return;
     onChange(toYmd(d));
     setOpen(false);
   };
@@ -191,6 +204,7 @@ export default function DatePicker({
         } ${value ? "text-zinc-900 font-medium tabular-nums" : "text-zinc-400"}`}
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-label={ariaLabel}
       >
         <svg
           width="16"
@@ -249,7 +263,8 @@ export default function DatePicker({
             <button
               type="button"
               onClick={nextMonth}
-              className="h-8 w-8 grid place-items-center rounded-md text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 transition-colors max-[640px]:h-10 max-[640px]:w-10"
+              disabled={nextMonthBlocked}
+              className="h-8 w-8 grid place-items-center rounded-md text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 transition-colors disabled:opacity-30 disabled:pointer-events-none max-[640px]:h-10 max-[640px]:w-10"
               aria-label="Дараагийн сар"
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -280,7 +295,8 @@ export default function DatePicker({
               const isToday = ymd === todayYmd;
               const isWeekend = idx % 7 >= 5;
               const isPast = cell.date.getTime() < today.getTime();
-              const disabled = isPast && !allowPast;
+              const late = afterMax(cell.date);
+              const disabled = (isPast && !allowPast) || late;
               return (
                 <button
                   key={ymd}
@@ -289,7 +305,9 @@ export default function DatePicker({
                   disabled={disabled}
                   aria-disabled={disabled}
                   className={`h-9 grid place-items-center text-[13px] rounded-md tabular-nums transition-all max-[640px]:h-10 max-[640px]:text-[13.5px] ${
-                    disabled
+                    late
+                      ? "text-zinc-300 cursor-not-allowed"
+                      : disabled
                       ? "text-zinc-300 cursor-not-allowed line-through decoration-zinc-200"
                       : isSelected
                         ? "bg-brand-blue text-white font-semibold shadow-[0_4px_10px_-4px_rgba(34,48,198,0.6)]"
@@ -309,7 +327,7 @@ export default function DatePicker({
           </div>
 
             <div className="mt-2 pt-2 border-t border-[#f4f4f5] flex items-center justify-between">
-              <button
+              {clearable ? <button
                 type="button"
                 onClick={() => {
                   onChange("");
@@ -318,7 +336,7 @@ export default function DatePicker({
                 className="text-[12.5px] font-medium text-zinc-500 hover:text-zinc-900 transition-colors max-[640px]:min-h-[40px] max-[640px]:px-2 max-[640px]:text-[13px]"
               >
                 Цэвэрлэх
-              </button>
+              </button> : <span />}
               <button
                 type="button"
                 onClick={() => pick(today)}

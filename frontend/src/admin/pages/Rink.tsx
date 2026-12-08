@@ -8,6 +8,7 @@ import { mnt, minutesLabel, minutesLeft, ubClock } from "../../pages/Rink/format
 import { useConfirm } from "../components/ConfirmDialog";
 import { useToast } from "../components/Toast";
 import { LoadingState } from "../components/Skeleton";
+import DatePicker from "../components/DatePicker";
 import {
   ADMIN_ALERT_CLS,
   ADMIN_BADGE_CLS,
@@ -404,6 +405,16 @@ function SessionTable({
 
 type TabId = "now" | "done" | "settings";
 
+const DAY_STEP_CLS =
+  "h-10 w-10 grid place-items-center rounded-md border border-solid border-[#e4e4e7] bg-white text-zinc-600 cursor-pointer hover:border-zinc-300 hover:text-zinc-900 disabled:opacity-35 disabled:cursor-not-allowed max-[640px]:h-11 max-[640px]:w-11";
+
+/** YYYY-MM-DD moved by `n` days. */
+function shiftDay(ymd: string, n: number): string {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
 /** Today's date in Ulaanbaatar as YYYY-MM-DD. */
 function ubToday(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ulaanbaatar", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -494,6 +505,7 @@ export default function Rink() {
   const shownDay = live?.day ?? day ?? today;
   const isToday = shownDay === today;
   const dayLabel = shownDay.replaceAll("-", ".");
+  const pickDay = (v: string) => setDay(v >= today ? null : v);
 
   return (
     <>
@@ -505,18 +517,27 @@ export default function Rink() {
 
       {rink && (
         <div className="flex flex-wrap items-center gap-2 mb-3 text-[14px]">
-          <span className="text-zinc-600">Орлого, дууссан тасалбар:</span>
-          <input
-            type="date"
-            aria-label="Өдөр сонгох"
-            value={day ?? today}
-            max={today}
-            onChange={(e) => setDay(e.target.value && e.target.value !== today ? e.target.value : null)}
-            className={`${INPUT_CLS} !w-auto`}
-          />
+          <span className="text-zinc-600 mr-1">Орлого, дууссан тасалбар</span>
+          <div className="inline-flex items-center gap-1">
+            <button type="button" aria-label="Өмнөх өдөр" onClick={() => pickDay(shiftDay(shownDay, -1))} className={DAY_STEP_CLS}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6" /></svg>
+            </button>
+            <DatePicker
+              aria-label="Өдөр сонгох"
+              value={shownDay}
+              onChange={(v) => v && pickDay(v)}
+              max={today}
+              allowPast
+              clearable={false}
+              className="w-[150px]"
+            />
+            <button type="button" aria-label="Дараагийн өдөр" disabled={isToday} onClick={() => pickDay(shiftDay(shownDay, 1))} className={DAY_STEP_CLS}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6" /></svg>
+            </button>
+          </div>
           {!isToday && (
             <button type="button" className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS}`} onClick={() => setDay(null)}>
-              Өнөөдөр
+              Өнөөдөр рүү буцах
             </button>
           )}
         </div>
