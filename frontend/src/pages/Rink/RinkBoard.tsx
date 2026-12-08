@@ -47,9 +47,17 @@ function tone(left: number): string {
 
 type LiveRow = RinkBoardRow & { left: number };
 
-function BoardColumn({ rows, layout }: { rows: LiveRow[]; layout: ReturnType<typeof layoutFor> }) {
+function BoardColumn({ rows, layout, first }: { rows: LiveRow[]; layout: ReturnType<typeof layoutFor>; first: boolean }) {
   return (
-    <section className="min-w-0" style={{ ["--u" as string]: layout.unit }}>
+    <section className="min-w-0 relative" style={{ ["--u" as string]: layout.unit }}>
+      {/* A divider in the middle of the gap: clear from afar, softer than the header line. */}
+      {!first && (
+        <div
+          aria-hidden="true"
+          className="absolute top-0 bottom-0 bg-[#B3BCCF]"
+          style={{ left: `calc(${-layout.gap / 2}vw - 1px)`, width: "max(2px, 0.12vw)" }}
+        />
+      )}
       <div
         className="flex items-center justify-between h-[6vh] text-[#56617A] font-medium border-0 border-b-[0.35vh] border-solid border-[#0026C8] whitespace-nowrap"
         style={{ fontSize: "max(1.9vh, calc(var(--u) * .4))" }}
@@ -173,7 +181,7 @@ export default function RinkBoard() {
           style={{ gridTemplateColumns: `repeat(${layout.cols}, minmax(0, 1fr))`, columnGap: `${layout.gap}vw` }}
         >
           {columns.map((rows, i) => (
-            <BoardColumn key={i} rows={rows} layout={layout} />
+            <BoardColumn key={i} rows={rows} layout={layout} first={i === 0} />
           ))}
         </main>
       )}
