@@ -51,6 +51,7 @@ const Gate = lazy(() => import("./pages/Gate/Gate"));
 const AdminRink = lazy(() => import("./admin/pages/Rink"));
 const ScannerHome = lazy(() => import("./pages/Rink/ScannerHome"));
 const RinkCashier = lazy(() => import("./pages/Rink/RinkCashier"));
+const RinkScan = lazy(() => import("./pages/Rink/RinkScan"));
 const RinkBoard = lazy(() => import("./pages/Rink/RinkBoard"));
 
 function RouteFallback() {
@@ -182,8 +183,7 @@ export default function App() {
           <Route path="/gate" element={<Gate />} />
           <Route path="/scanner" element={<RequireStaff><ScannerHome /></RequireStaff>} />
           <Route path="/scanner/kass" element={<RequireStaff><RinkCashier /></RequireStaff>} />
-          {/* The QR scanning page became the Касс; old bookmarks land there. */}
-          <Route path="/scanner/scan" element={<Navigate to="/scanner/kass" replace />} />
+          <Route path="/scanner/scan" element={<RequireStaff><RinkScan /></RequireStaff>} />
           <Route path="/scanner/board" element={<RequireStaff><RinkBoard /></RequireStaff>} />
           <Route
             path="/admin"

@@ -55,6 +55,18 @@ export default function ScannerHome() {
               <span className="block text-[13.5px] text-zinc-500">Цаг зарах (QPay, карт, бэлэн), гутал буцааж авах</span>
             </span>
           </Link>
+          <Link
+            to="/scanner/scan"
+            className="flex items-center gap-4 rounded-2xl bg-white text-zinc-950 border border-solid border-zinc-200 px-6 py-6 no-underline shadow-sm active:scale-[0.99] transition"
+          >
+            <svg viewBox="0 0 24 24" className="w-10 h-10 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10" />
+            </svg>
+            <span>
+              <span className="block text-[19px] font-bold">QR уншуулах</span>
+              <span className="block text-[13.5px] text-zinc-500">Тасалбар шалгах, гутал буцааж авах, нэмэлт төлбөр</span>
+            </span>
+          </Link>
           <button
             type="button"
             onClick={openBoard}

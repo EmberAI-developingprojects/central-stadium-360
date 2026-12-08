@@ -36,7 +36,7 @@ const ERRORS: Record<string, string> = {
   invalid_input: "Мэдээлэл дутуу байна.",
 };
 
-function errorText(error: string, status: number): string {
+export function errorText(error: string, status: number): string {
   if (ERRORS[error]) return ERRORS[error];
   if (status === 0) return "Сүлжээнд холбогдож чадсангүй. Дахин оролдоно уу.";
   if (status === 401 || status === 403) return "Эрх хүрэлцэхгүй байна. Дахин нэвтэрнэ үү.";
@@ -677,7 +677,7 @@ type OtStep =
   | { kind: "confirm"; via: "card" | "cash"; invoice?: RinkOvertimeInvoice };
 
 /** Overtime for a late skater: QPay QR, card or cash. */
-function OvertimePay({ ticket, onPaid }: { ticket: RinkTicketView; onPaid: (t: RinkTicketView) => void }) {
+export function OvertimePay({ ticket, onPaid }: { ticket: RinkTicketView; onPaid: (t: RinkTicketView) => void }) {
   const [step, setStep] = useState<OtStep>({ kind: "none" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
