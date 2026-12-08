@@ -168,20 +168,20 @@ function SellPanel({
 }) {
   const [phone, setPhone] = useState("");
   const [zoneId, setZoneId] = useState<string | null>(null);
-  const [hours, setHours] = useState(1);
+  const [hours, setHours] = useState(info?.min_hours ?? 2);
   const [step, setStep] = useState<Step>({ kind: "form" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
 
   const size = info?.sizes.find((s) => s.zone_id === zoneId) ?? null;
-  const ready = isPhone(phone) && !!size && size.available > 0 && hours >= 1;
+  const ready = isPhone(phone) && !!size && size.available > 0 && hours >= (info?.min_hours ?? 2);
   const amount = size ? size.price * hours : 0;
 
   const reset = () => {
     setPhone("");
     setZoneId(null);
-    setHours(1);
+    setHours(info?.min_hours ?? 2);
     setError("");
     setStep({ kind: "form" });
   };
@@ -312,7 +312,8 @@ function SellPanel({
       </div>
     );
 
-  const hourChoices = Array.from({ length: info.max_hours }, (_, i) => i + 1);
+  const minHours = info.min_hours ?? 2;
+  const hourChoices = Array.from({ length: info.max_hours - minHours + 1 }, (_, i) => i + minHours);
 
   return (
     <div className="flex flex-col gap-5">

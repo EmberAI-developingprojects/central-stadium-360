@@ -21,6 +21,8 @@ import {
 // size and the hours, and take QPay, card or cash. No QR is scanned: the
 // skater's time starts as soon as the sale is paid.
 
+/** The cashier sells 2 hours at the least. */
+export const RINK_CASHIER_MIN_HOURS = 2;
 export const RINK_CASHIER_MAX_HOURS = 8;
 
 const NO_DB = { ok: false as const, error: "supabase_not_configured", status: 503 };
@@ -45,7 +47,7 @@ export async function getCashierInfo(): Promise<VenueResult<RinkCashierInfo>> {
   const d = getDb();
   if (!d) return NO_DB;
   const rink = await currentRink();
-  if (!rink) return { ok: true, data: { rink: null, sizes: [], max_hours: RINK_CASHIER_MAX_HOURS } };
+  if (!rink) return { ok: true, data: { rink: null, sizes: [], min_hours: RINK_CASHIER_MIN_HOURS, max_hours: RINK_CASHIER_MAX_HOURS } };
   const { rows } = await d.query<{ id: string; name_mn: string; price: number; capacity: number; sold: number }>(
     `SELECT id, name_mn, price, capacity, sold FROM public.zones
       WHERE event_id = $1 AND capacity > 0`,
@@ -66,6 +68,7 @@ export async function getCashierInfo(): Promise<VenueResult<RinkCashierInfo>> {
         price: z.price,
         available: Math.max(0, z.capacity - z.sold),
       })),
+      min_hours: RINK_CASHIER_MIN_HOURS,
       max_hours: RINK_CASHIER_MAX_HOURS,
     },
   };

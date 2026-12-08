@@ -14,6 +14,7 @@ import {
 } from "../lib/rink";
 import {
   RINK_CASHIER_MAX_HOURS,
+  RINK_CASHIER_MIN_HOURS,
   cancelCashierSale,
   createCashierSale,
   getCashierInfo,
@@ -102,7 +103,7 @@ scanner.get("/cashier/live", async (c) => {
 const saleSchema = z.object({
   phone: z.string().trim().min(8).max(20),
   zone_id: z.string().uuid(),
-  hours: z.number().int().min(1).max(RINK_CASHIER_MAX_HOURS),
+  hours: z.number().int().min(RINK_CASHIER_MIN_HOURS).max(RINK_CASHIER_MAX_HOURS),
   method: z.enum(["qpay", "card", "cash"]),
 });
 

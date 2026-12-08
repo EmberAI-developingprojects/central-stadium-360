@@ -785,6 +785,8 @@ export interface RinkCashierInfo {
   rink: { id: string; title: string; overtime_per_minute: number } | null;
   sizes: RinkCashierSize[];
   /** Hours the cashier may sell in one go. */
+  /** Fewest hours the cashier sells. */
+  min_hours: number;
   max_hours: number;
 }
 

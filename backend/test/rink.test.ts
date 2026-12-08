@@ -1385,12 +1385,12 @@ describe("cashier", () => {
 
   it("sells by card the same way, with no terminal link", async () => {
     const rink = await cashierRink();
-    const res = await sell({ phone: "88334456", zone_id: zoneOf(rink, "38"), hours: 1, method: "card" });
+    const res = await sell({ phone: "88334456", zone_id: zoneOf(rink, "38"), hours: 2, method: "card" });
     const sale = res.json.data as Sale;
     assert.equal(sale.status, "paid");
     assert.equal(sale.method, "card");
-    assert.equal(sale.amount, 15000);
-    assert.equal(sale.ticket!.duration_minutes, 60);
+    assert.equal(sale.amount, 30000);
+    assert.equal(sale.ticket!.duration_minutes, 120);
   });
 
   it("sells by QPay: a QR first, the ticket once paid, and the bank sees the size and hours", async () => {
@@ -1433,11 +1433,11 @@ describe("cashier", () => {
   it("cancels an unpaid QPay sale: the QR is withdrawn and the pair goes back", async () => {
     const rink = await cashierRink();
     const zone = zoneOf(rink, "40");
-    const res = await sell({ phone: "88334458", zone_id: zone, hours: 1, method: "qpay" });
+    const res = await sell({ phone: "88334458", zone_id: zone, hours: 2, method: "qpay" });
     const id = res.json.data.order_id;
     assert.equal(await zoneSold(zone), 1);
     // The only pair of 40 is held, so it cannot be sold twice meanwhile.
-    assert.equal((await sell({ phone: "88334459", zone_id: zone, hours: 1, method: "cash" })).status, 409);
+    assert.equal((await sell({ phone: "88334459", zone_id: zone, hours: 2, method: "cash" })).status, 409);
     const { rows } = await env.sql.query(`SELECT qpay_invoice_id FROM public.venue_orders WHERE id = $1`, [id]);
     const cancelled = await call(app, "POST", `/scanner/cashier/sales/${id}/cancel`, { token: scanner.token });
     assert.equal(cancelled.status, 200, JSON.stringify(cancelled.json));
@@ -1451,7 +1451,7 @@ describe("cashier", () => {
 
   it("keeps a QPay sale that was paid just before the cancel", async () => {
     const rink = await cashierRink();
-    const res = await sell({ phone: "88334460", zone_id: zoneOf(rink, "38"), hours: 1, method: "qpay" });
+    const res = await sell({ phone: "88334460", zone_id: zoneOf(rink, "38"), hours: 2, method: "qpay" });
     const id = res.json.data.order_id;
     const { rows } = await env.sql.query(`SELECT qpay_invoice_id FROM public.venue_orders WHERE id = $1`, [id]);
     env.qpay.pay(rows[0].qpay_invoice_id);
@@ -1464,10 +1464,11 @@ describe("cashier", () => {
   it("refuses a bad phone, size, hours or method, and a size that is out", async () => {
     const rink = await cashierRink();
     const other = await createRink();
-    const ok = { phone: "88334461", zone_id: zoneOf(rink, "38"), hours: 1, method: "cash" };
+    const ok = { phone: "88334461", zone_id: zoneOf(rink, "38"), hours: 2, method: "cash" };
     assert.equal((await sell({ ...ok, phone: "1234" })).status, 400);
     assert.equal((await sell({ ...ok, phone: "59112234" })).json.error, "phone_required");
     assert.equal((await sell({ ...ok, hours: 0 })).status, 400);
+    assert.equal((await sell({ ...ok, hours: 1 })).status, 400, "2 hours at the least");
     assert.equal((await sell({ ...ok, hours: 1.5 })).status, 400);
     assert.equal((await sell({ ...ok, hours: 99 })).status, 400);
     assert.equal((await sell({ ...ok, method: "bitcoin" })).status, 400);
@@ -1489,7 +1490,7 @@ describe("cashier", () => {
     try {
       const info = await call(app, "GET", "/scanner/cashier", { token: scanner.token });
       assert.equal(info.json.data.rink, null);
-      const res = await sell({ phone: "88334462", zone_id: rows[0]?.id ?? "00000000-0000-0000-0000-000000000000", hours: 1, method: "cash" });
+      const res = await sell({ phone: "88334462", zone_id: rows[0]?.id ?? "00000000-0000-0000-0000-000000000000", hours: 2, method: "cash" });
       assert.equal(res.status, 409);
       assert.equal(res.json.error, "no_rink_on_sale");
     } finally {
@@ -1503,7 +1504,7 @@ describe("cashier", () => {
     const results = await Promise.all(
       Array.from({ length: 16 }, (_, i) =>
         i % 2 === 0
-          ? sell({ phone: `8844${String(i).padStart(4, "0")}`, zone_id: zone, hours: 1, method: i % 4 === 0 ? "cash" : "card" }).then(
+          ? sell({ phone: `8844${String(i).padStart(4, "0")}`, zone_id: zone, hours: 2, method: i % 4 === 0 ? "cash" : "card" }).then(
               (r) => [r.json.data.ticket.code as string],
             )
           : buy(rink, "38", 2),
@@ -1519,7 +1520,7 @@ describe("cashier", () => {
 
   it("never sends a cashier sale to the kiosk printer", async () => {
     const rink = await cashierRink();
-    const res = await sell({ phone: "88334463", zone_id: zoneOf(rink, "38"), hours: 1, method: "cash" });
+    const res = await sell({ phone: "88334463", zone_id: zoneOf(rink, "38"), hours: 2, method: "cash" });
     const code = res.json.data.ticket.code;
     const jobs = await call(app, "GET", "/kiosk/print-jobs", { kiosk: true });
     assert.ok(!JSON.stringify(jobs.json).includes(code));
@@ -1528,7 +1529,7 @@ describe("cashier", () => {
 
   it("lists who is on the ice and who owes, by number and without phones", async () => {
     const rink = await cashierRink();
-    const a = (await sell({ phone: "88550001", zone_id: zoneOf(rink, "38"), hours: 1, method: "cash" })).json.data.ticket;
+    const a = (await sell({ phone: "88550001", zone_id: zoneOf(rink, "38"), hours: 2, method: "cash" })).json.data.ticket;
     const [b] = await buy(rink, "38", 1, "88550002");
     await shiftSession(b, 125, -5);
     await call(app, "POST", `/scanner/tickets/${b}/return`, { token: scanner.token });
@@ -1551,7 +1552,7 @@ describe("cashier", () => {
     it("on time: done at once (no two-minute wait), off the board, the pair back on the shelf", async () => {
       const rink = await cashierRink();
       const zone = zoneOf(rink, "38");
-      const sale = (await sell({ phone: "88660001", zone_id: zone, hours: 1, method: "cash" })).json.data;
+      const sale = (await sell({ phone: "88660001", zone_id: zone, hours: 2, method: "cash" })).json.data;
       const outBy = await makeUser("scanner");
       const res = await ret(sale.ticket.code, outBy.token);
       assert.equal(res.status, 200, JSON.stringify(res.json));
@@ -1571,7 +1572,7 @@ describe("cashier", () => {
     it("late: owes whole minutes; paid by card it is done and the cashier is named", async () => {
       const rink = await cashierRink();
       const zone = zoneOf(rink, "38");
-      const sale = (await sell({ phone: "88660002", zone_id: zone, hours: 1, method: "card" })).json.data;
+      const sale = (await sell({ phone: "88660002", zone_id: zone, hours: 2, method: "card" })).json.data;
       const code = sale.ticket.code;
       await shiftSession(code, 62.5, -2.5);
       const res = await ret(code);
@@ -1603,7 +1604,7 @@ describe("cashier", () => {
 
     it("cancels an open overtime QR when the late skater pays by card instead", async () => {
       const rink = await cashierRink();
-      const sale = (await sell({ phone: "88660003", zone_id: zoneOf(rink, "38"), hours: 1, method: "cash" })).json.data;
+      const sale = (await sell({ phone: "88660003", zone_id: zoneOf(rink, "38"), hours: 2, method: "cash" })).json.data;
       const code = sale.ticket.code;
       await shiftSession(code, 61, -1);
       await ret(code);
@@ -1651,7 +1652,7 @@ describe("cashier", () => {
     it("ends a session and frees its pair exactly once when pressed many times at once", async () => {
       const rink = await cashierRink();
       const zone = zoneOf(rink, "38");
-      const sale = (await sell({ phone: "88660004", zone_id: zone, hours: 1, method: "cash" })).json.data;
+      const sale = (await sell({ phone: "88660004", zone_id: zone, hours: 2, method: "cash" })).json.data;
       await Promise.all(Array.from({ length: 8 }, () => ret(sale.ticket.code)));
       assert.equal(await zoneSold(zone), 0);
       assert.equal((await ticketRow(sale.ticket.code)).status, "done");
@@ -1662,12 +1663,12 @@ describe("cashier", () => {
     const before = (await call(app, "GET", "/admin/rink/live", { token: admin.token })).json.data.totals;
     const rink = await cashierRink();
     await sell({ phone: "88770001", zone_id: zoneOf(rink, "38"), hours: 2, method: "cash" });
-    await sell({ phone: "88770002", zone_id: zoneOf(rink, "38"), hours: 1, method: "card" });
+    await sell({ phone: "88770002", zone_id: zoneOf(rink, "38"), hours: 2, method: "card" });
     const live = await call(app, "GET", "/admin/rink/live", { token: admin.token });
     const t = live.json.data.totals;
     assert.equal(t.sales.cash.count - (before.sales.cash?.count ?? 0), 1);
     assert.equal(t.sales.cash.amount - (before.sales.cash?.amount ?? 0), 30000);
-    assert.equal(t.sales.card.amount - before.sales.card.amount, 15000);
+    assert.equal(t.sales.card.amount - before.sales.card.amount, 30000);
     const s = live.json.data.active.find((x: { payment_method: string; phone: string }) => x.phone === "88770001");
     assert.equal(s.payment_method, "cash");
     assert.equal(s.started_by_name !== undefined, true);
