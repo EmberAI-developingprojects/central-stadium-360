@@ -751,11 +751,13 @@ export interface AdminRinkSession extends RinkTicketView {
 
 export interface AdminRinkLive {
   server_time: string;
+  /** The day (YYYY-MM-DD, Ulaanbaatar) the money and the finished list are for. */
+  day: string;
   active: AdminRinkSession[];
   overdue: AdminRinkSession[];
   /** Paid today but the time never started (sold before time began at purchase). */
   waiting: AdminRinkSession[];
-  /** Today's (Ulaanbaatar) finished sessions, newest first. */
+  /** Sessions finished on `day`, newest first. */
   done_today: AdminRinkSession[];
   totals: {
     sold_today: number;

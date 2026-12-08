@@ -271,6 +271,7 @@ function SessionTable({
   now,
   kind,
   onCash,
+  onStart,
   filtered,
 }: {
   title: string;
@@ -278,6 +279,8 @@ function SessionTable({
   now: number;
   kind: "active" | "overdue" | "done" | "waiting";
   onCash?: (s: AdminRinkSession) => void;
+  /** Start the time by hand on a ticket that never started. */
+  onStart?: (s: AdminRinkSession) => void;
   /** A payment filter is on: an empty list says so. */
   filtered?: boolean;
 }) {
@@ -294,7 +297,7 @@ function SessionTable({
               ? "Одоогоор гулгаж буй хүн алга."
               : kind === "overdue"
                 ? "Нэмэлт төлбөр төлөх хүн алга."
-                : "Өнөөдөр дууссан тасалбар алга."}
+                : "Энэ өдөр дууссан тасалбар алга."}
         </div>
       ) : (
         <div className={ADMIN_TABLE_WRAP_CLS}>
@@ -308,6 +311,7 @@ function SessionTable({
                 {kind === "active" || kind === "waiting" ? <th>Дуусах</th> : <th className="max-[640px]:hidden">Гутал хураасан</th>}
                 <th>{kind === "active" || kind === "waiting" ? "Үлдсэн" : "Нэмэлт төлбөр"}</th>
                 {kind !== "active" && kind !== "waiting" && <th>{kind === "overdue" ? "" : "Төлсөн"}</th>}
+                {kind === "waiting" && <th />}
               </tr>
             </thead>
             <tbody>
@@ -358,6 +362,13 @@ function SessionTable({
                           ? `${s.overtime_minutes} мин · ${mnt(s.overtime_amount)}`
                           : "—"}
                     </td>
+                    {kind === "waiting" && (
+                      <td className="!pl-0">
+                        <button type="button" className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS} whitespace-nowrap`} onClick={() => onStart?.(s)}>
+                          Эхлүүлэх
+                        </button>
+                      </td>
+                    )}
                     {kind === "overdue" && (
                       <td className="!pl-0">
                         <button type="button" className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS} whitespace-nowrap`} onClick={() => onCash?.(s)}>
@@ -393,6 +404,11 @@ function SessionTable({
 
 type TabId = "now" | "done" | "settings";
 
+/** Today's date in Ulaanbaatar as YYYY-MM-DD. */
+function ubToday(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ulaanbaatar", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+
 export default function Rink() {
   const [tab, setTab] = useState<TabId>("now");
   const [pay, setPay] = useState<PayFilter>("all");
@@ -402,6 +418,8 @@ export default function Rink() {
   const [live, setLive] = useState<AdminRinkLive | null>(null);
   const [loadError, setLoadError] = useState("");
   const [now, setNow] = useState(Date.now());
+  // The day for the money and the finished list; null is today.
+  const [day, setDay] = useState<string | null>(null);
 
   const loadRinks = useCallback(async () => {
     const res = await api.admin.rink.list();
@@ -410,12 +428,12 @@ export default function Rink() {
   }, []);
 
   const loadLive = useCallback(async () => {
-    const res = await api.admin.rink.live();
+    const res = await api.admin.rink.live(day);
     if (res.ok) {
       setLive(res.data);
       setNow(Date.now());
     }
-  }, []);
+  }, [day]);
 
   useEffect(() => {
     void loadRinks();
@@ -449,6 +467,22 @@ export default function Rink() {
     void loadRinks();
   };
 
+  const onStart = async (s: AdminRinkSession) => {
+    const ok = await confirm({
+      title: "Цагийг эхлүүлэх үү?",
+      message: `${s.number ? `№${s.number}` : s.code}, размер ${s.size}: цаг одооноос эхэлж, ${s.duration_minutes} минутын дараа дуусна.`,
+      confirmLabel: "Эхлүүлэх",
+      cancelLabel: "Болих",
+    });
+    if (!ok) return;
+    const res = await api.scanner.scan(s.code);
+    if (!res.ok) return toast.error("Эхлүүлж чадсангүй.");
+    if (res.data.verdict === "started") toast.success(`${s.number ?? s.code}: цаг эхэллээ, ${ubClock(res.data.ticket?.ends_at)}-д дуусна.`);
+    else if (res.data.verdict === "expired") toast.error("Өмнөх өдрийн тасалбар тул хүчингүй боллоо.");
+    else toast.error("Энэ тасалбарын цаг аль хэдийн эхэлсэн байна.");
+    void loadLive();
+  };
+
   if (loadError) return <div className={ADMIN_ALERT_CLS}>{loadError}</div>;
   if (!rinks) return <LoadingState />;
 
@@ -456,6 +490,10 @@ export default function Rink() {
   const byPay = (rows: AdminRinkSession[]) => (pay === "all" ? rows : rows.filter((r) => r.payment_method === pay));
   const filtered = pay !== "all";
   const sales = live?.totals.sales;
+  const today = ubToday();
+  const shownDay = live?.day ?? day ?? today;
+  const isToday = shownDay === today;
+  const dayLabel = shownDay.replaceAll("-", ".");
 
   return (
     <>
@@ -465,13 +503,32 @@ export default function Rink() {
         </Link>
       </PageHeader>
 
+      {rink && (
+        <div className="flex flex-wrap items-center gap-2 mb-3 text-[14px]">
+          <span className="text-zinc-600">Орлого, дууссан тасалбар:</span>
+          <input
+            type="date"
+            aria-label="Өдөр сонгох"
+            value={day ?? today}
+            max={today}
+            onChange={(e) => setDay(e.target.value && e.target.value !== today ? e.target.value : null)}
+            className={`${INPUT_CLS} !w-auto`}
+          />
+          {!isToday && (
+            <button type="button" className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS}`} onClick={() => setDay(null)}>
+              Өнөөдөр
+            </button>
+          )}
+        </div>
+      )}
+
       {live && (
         <Stats
           items={[
             { label: "Мөсөн дээр", value: String(live.totals.on_ice) },
             { label: "Төлбөр хүлээж буй", value: String(live.totals.overdue), tone: live.totals.overdue > 0 ? "bad" : undefined },
             {
-              label: "Өнөөдөр зарсан",
+              label: isToday ? "Өнөөдөр зарсан" : `${dayLabel}-нд зарсан`,
               value: String(live.totals.sold_today),
               sub: sales ? `QPay ${sales.qpay.count} · Карт ${sales.card.count} · Бэлэн ${sales.cash?.count ?? 0}` : undefined,
             },
@@ -496,7 +553,7 @@ export default function Rink() {
           {(
             [
               ["now", `Одоо${live ? ` (${live.active.length + live.overdue.length + (live.waiting?.length ?? 0)})` : ""}`],
-              ["done", `Дууссан${live ? ` (${live.done_today.length})` : ""}`],
+              ["done", `${isToday ? "Дууссан" : `${dayLabel} дууссан`}${live ? ` (${live.done_today.length})` : ""}`],
               ["settings", "Тохиргоо"],
             ] as [TabId, string][]
           ).map(([id, label]) => (
@@ -515,14 +572,14 @@ export default function Rink() {
           )}
           <SessionTable title="Мөсөн дээр" rows={byPay(live.active)} now={now} kind="active" filtered={filtered} />
           {(live.waiting?.length ?? 0) > 0 && (
-            <SessionTable title="Зарагдсан, цаг эхлээгүй" rows={byPay(live.waiting)} now={now} kind="waiting" filtered={filtered} />
+            <SessionTable title="Зарагдсан, цаг эхлээгүй" rows={byPay(live.waiting)} now={now} kind="waiting" onStart={onStart} filtered={filtered} />
           )}
         </div>
       )}
       {rink && live && tab === "done" && (
         <div className="flex flex-col gap-4">
           <PayFilterBar value={pay} onChange={setPay} rows={live.done_today} />
-          <SessionTable title="Өнөөдөр дууссан" rows={byPay(live.done_today)} now={now} kind="done" filtered={filtered} />
+          <SessionTable title={isToday ? "Өнөөдөр дууссан" : `${dayLabel}-нд дууссан`} rows={byPay(live.done_today)} now={now} kind="done" filtered={filtered} />
         </div>
       )}
 

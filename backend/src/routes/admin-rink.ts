@@ -48,7 +48,14 @@ adminRink.get("/", async (c) => reply(c, await listRinks()));
 
 adminRink.get("/live", async (c) => {
   c.header("Cache-Control", "no-store");
-  return reply(c, await rinkLive());
+  const day = c.req.query("date");
+  const real = (s: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+    const t = new Date(`${s}T00:00:00Z`);
+    return !Number.isNaN(t.getTime()) && t.toISOString().startsWith(s);
+  };
+  if (day && !real(day)) return c.json({ ok: false, error: "invalid_date" } as const, 400);
+  return reply(c, await rinkLive(day || null));
 });
 
 adminRink.post("/", async (c) => {

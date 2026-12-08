@@ -1248,6 +1248,32 @@ describe("admin live view", () => {
 
 // ---------------------------------------------------------------- regressions
 
+describe("admin day filter", () => {
+  it("shows the money and the finished list of the chosen day, and refuses a bad date", async () => {
+    const rink = await createRink({ sizes: [{ size: "38", count: 10 }] });
+    const [code] = await buy(rink, "38", 1, "95100001");
+    await call(app, "POST", `/scanner/tickets/${code}/return`, { token: scanner.token });
+    // Move this sale and its end to yesterday.
+    await env.sql.query(
+      `UPDATE public.venue_orders SET paid_at = paid_at - interval '1 day'
+        WHERE id = (SELECT order_id FROM public.venue_tickets WHERE code = $1)`,
+      [code],
+    );
+    await env.sql.query(`UPDATE public.venue_tickets SET ended_at = ended_at - interval '1 day' WHERE code = $1`, [code]);
+    const today = (await call(app, "GET", "/admin/rink/live", { token: admin.token })).json.data;
+    const { rows } = await env.sql.query<{ d: string }>(
+      `SELECT to_char((now() AT TIME ZONE 'Asia/Ulaanbaatar')::date - 1, 'YYYY-MM-DD') AS d`,
+    );
+    const y = (await call(app, "GET", `/admin/rink/live?date=${rows[0].d}`, { token: admin.token })).json.data;
+    assert.equal(y.day, rows[0].d);
+    assert.ok(y.done_today.some((s: { code: string }) => s.code === code));
+    assert.ok(!today.done_today.some((s: { code: string }) => s.code === code));
+    assert.ok(y.totals.sold_today >= 1);
+    assert.equal((await call(app, "GET", "/admin/rink/live?date=2026-13-45", { token: admin.token })).status, 400);
+    assert.equal((await call(app, "GET", "/admin/rink/live?date=nope", { token: admin.token })).status, 400);
+  });
+});
+
 describe("time starts at purchase", () => {
   it("starts a kiosk ticket the moment it is paid, puts it on the board, and prints the end time", async () => {
     const rink = await createRink();

@@ -520,7 +520,9 @@ export const api = {
         request<AdminRink>("POST", "/api/admin/rink", input),
       update: (id: string, input: AdminRinkInput) =>
         request<AdminRink>("PUT", `/api/admin/rink/${id}`, input),
-      live: () => request<AdminRinkLive>("GET", "/api/admin/rink/live"),
+      /** `day` (YYYY-MM-DD) picks the day for the money and the finished list; today when empty. */
+      live: (day?: string | null) =>
+        request<AdminRinkLive>("GET", `/api/admin/rink/live${day ? `?date=${encodeURIComponent(day)}` : ""}`),
     },
 
     kiosk: {

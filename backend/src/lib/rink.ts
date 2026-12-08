@@ -933,17 +933,28 @@ class RinkInputError extends Error {
   }
 }
 
-export async function rinkLive(): Promise<VenueResult<AdminRinkLive>> {
+/**
+ * The admin's rink view. On the ice, owing and not-started are always now;
+ * the finished list and the money are for `day` (YYYY-MM-DD, Ulaanbaatar),
+ * today when not given.
+ */
+export async function rinkLive(day?: string | null): Promise<VenueResult<AdminRinkLive>> {
   const d = db();
   if (!d) return NO_DB;
+  const { rows: dayRows } = await d.query<{ day: string }>(
+    `SELECT to_char(coalesce($1::date, (now() AT TIME ZONE '${UB}')::date), 'YYYY-MM-DD') AS day`,
+    [day ?? null],
+  );
+  const theDay = dayRows[0].day;
   const { rows } = await d.query<TicketRow>(
     `${TICKET_SQL}
       WHERE e.kind = 'rink'
         AND (t.status IN ('active', 'overdue')
-             OR (t.status = 'done' AND (t.ended_at AT TIME ZONE '${UB}')::date = (now() AT TIME ZONE '${UB}')::date)
+             OR (t.status = 'done' AND (t.ended_at AT TIME ZONE '${UB}')::date = $1::date)
              OR (t.status = 'valid' AND o.status = 'paid'
                  AND (o.paid_at AT TIME ZONE '${UB}')::date = (now() AT TIME ZONE '${UB}')::date))
       ORDER BY t.ends_at ASC NULLS LAST, t.day_no ASC NULLS LAST, t.code ASC`,
+    [theDay],
   );
   // Today's sales by how the ticket was paid for (kiosk and cashier).
   const { rows: totals } = await d.query<{
@@ -961,7 +972,7 @@ export async function rinkLive(): Promise<VenueResult<AdminRinkLive>> {
          FROM public.venue_orders o
          JOIN public.events e ON e.id = o.event_id
         WHERE e.kind = 'rink' AND o.status = 'paid'
-          AND (o.paid_at AT TIME ZONE '${UB}')::date = (now() AT TIME ZONE '${UB}')::date
+          AND (o.paid_at AT TIME ZONE '${UB}')::date = $1::date
      ), t AS (
        SELECT o.payment_method FROM public.venue_tickets t JOIN o ON o.id = t.order_id
         WHERE t.status <> 'void'
@@ -974,6 +985,7 @@ export async function rinkLive(): Promise<VenueResult<AdminRinkLive>> {
             (SELECT coalesce(sum(total), 0) FROM o WHERE payment_method = 'card')::int AS card_amount,
             (SELECT coalesce(sum(total), 0) FROM o WHERE payment_method = 'cash')::int AS cash_amount,
             now() AS now`,
+    [theDay],
   );
   const session = (r: TicketRow): AdminRinkSession => ({
     ...toView(r),
@@ -1001,6 +1013,7 @@ export async function rinkLive(): Promise<VenueResult<AdminRinkLive>> {
     ok: true,
     data: {
       server_time: iso(totals[0].now)!,
+      day: theDay,
       active,
       overdue,
       waiting,
