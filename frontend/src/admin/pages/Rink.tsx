@@ -139,7 +139,7 @@ function RinkSettings({ rink, onSaved }: { rink: AdminRink | null; onSaved: (r: 
             onChange={(v) => set("overtime", v)}
             unit="₮"
             placeholder="3,000"
-            hint={form.overtime ? `Жишээ: 10 минут хэтэрвэл ${mnt(Number(form.overtime) * 10)}.` : undefined}
+            hint={form.overtime ? `Эхний 10 минут үнэгүй. Жишээ: 25 минут хэтэрвэл 15 минутынх, ${mnt(Number(form.overtime) * 15)}.` : "Эхний 10 минут хэтэрвэл төлбөргүй."}
           />
         </Columns>
       </Section>

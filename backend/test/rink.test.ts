@@ -10,6 +10,9 @@ import {
   type TestEnv,
 } from "./helpers";
 
+// Most tests charge from the first late minute; the 10-minute grace has its own test.
+process.env.RINK_OVERTIME_GRACE_MINUTES = "0";
+
 let env: TestEnv;
 let app: Parameters<typeof call>[0];
 let rinkLib: typeof import("../src/lib/rink");
@@ -1247,6 +1250,30 @@ describe("admin live view", () => {
 });
 
 // ---------------------------------------------------------------- regressions
+
+describe("overtime grace", () => {
+  it("charges nothing up to 10 minutes late, then only the minutes after the 10", async () => {
+    process.env.RINK_OVERTIME_GRACE_MINUTES = "10";
+    try {
+      const rink = await createRink({ sizes: [{ size: "38", count: 10 }] });
+      const zone = rink.sizes.find((s) => s.size === "38")!;
+      const [early, late] = await Promise.all([buy(rink, "38", 1, "95200001"), buy(rink, "38", 1, "95200002")]).then((x) => x.map((c) => c[0]));
+      await shiftSession(early, 129.5, -9.5);
+      await shiftSession(late, 134.5, -14.5);
+      const a = await call(app, "POST", `/scanner/tickets/${early}/return`, { token: scanner.token });
+      assert.equal(a.json.data.status, "done", "9.5 minutes late is free");
+      assert.equal(a.json.data.overtime_amount, 0);
+      const b = await call(app, "POST", `/scanner/tickets/${late}/return`, { token: scanner.token });
+      assert.equal(b.json.data.status, "overdue");
+      assert.equal(b.json.data.overtime_minutes, 15, "the real lateness is kept");
+      assert.equal(b.json.data.overtime_amount, 5 * 3000, "only the 5 minutes after the grace are charged");
+      const { rows } = await env.sql.query<{ sold: number }>(`SELECT sold FROM public.zones WHERE id = $1`, [zone.zone_id]);
+      assert.equal(rows[0].sold, 1, "the free one's pair is back, the owing one's is still out");
+    } finally {
+      process.env.RINK_OVERTIME_GRACE_MINUTES = "0";
+    }
+  });
+});
 
 describe("admin day filter", () => {
   it("shows the money and the finished list of the chosen day, and refuses a bad date", async () => {

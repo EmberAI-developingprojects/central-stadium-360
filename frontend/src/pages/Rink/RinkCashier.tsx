@@ -489,7 +489,7 @@ function Slip({ sale, venue }: { sale: RinkCashierSale; venue: string }) {
       <div className="text-center text-[12.5px] mt-3 leading-snug">
         Цаг тань худалдан авснаас эхэлсэн.
         <br />
-        Цаг хэтэрвэл минут бүрт нэмэлт төлбөртэй.
+        Цаг хэтэрвэл 10 минутаас хойш минут бүрт нэмэлт төлбөртэй.
         <br />
         Гутлаа кассанд буцааж өгнө үү.
       </div>
@@ -627,7 +627,7 @@ function IcePanel({
       <section className="flex flex-col gap-2">
         <h2 className="m-0 text-[14px] font-semibold text-zinc-600">
           Гулгаж байгаа ({active.length})
-          {perMinute > 0 && <span className="font-normal text-zinc-500"> · хэтэрсэн минут бүрт {mnt(perMinute)}</span>}
+          {perMinute > 0 && <span className="font-normal text-zinc-500"> · 10 минутаас хойш минут бүрт {mnt(perMinute)}</span>}
         </h2>
         {active.length === 0 && (
           <p className="m-0 rounded-2xl bg-zinc-50 border border-solid border-zinc-200 p-5 text-center text-zinc-500">

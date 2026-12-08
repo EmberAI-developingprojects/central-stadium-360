@@ -341,6 +341,20 @@ export async function scanRinkTicket(
  * late it becomes 'overdue' with the overtime frozen now. Null: someone else
  * ended it first.
  */
+/**
+ * Free minutes after the end time: the rink is a walk from the desk, so a
+ * skater handing the skates back a few minutes late pays nothing. Past it,
+ * only the minutes after the grace are charged.
+ */
+export const RINK_OVERTIME_GRACE_MINUTES = 10;
+
+/** The grace in force; RINK_OVERTIME_GRACE_MINUTES in the environment overrides it (tests). */
+export function overtimeGraceMinutes(): number {
+  const raw = process.env.RINK_OVERTIME_GRACE_MINUTES;
+  const v = raw ? Number(raw) : NaN;
+  return Number.isInteger(v) && v >= 0 ? v : RINK_OVERTIME_GRACE_MINUTES;
+}
+
 async function endSession(
   d: Db,
   t: TicketRow,
@@ -351,11 +365,12 @@ async function endSession(
       `UPDATE public.venue_tickets t
           SET ended_at = now(), ended_by = $2,
               overtime_minutes = greatest(0, ceil(extract(epoch FROM now() - t.ends_at) / 60))::int,
-              overtime_amount = greatest(0, ceil(extract(epoch FROM now() - t.ends_at) / 60))::int * $3,
-              status = CASE WHEN now() <= t.ends_at OR $3 = 0 THEN 'done' ELSE 'overdue' END
+              overtime_amount = greatest(0, ceil(extract(epoch FROM now() - t.ends_at) / 60)::int - $4) * $3,
+              status = CASE WHEN ceil(extract(epoch FROM now() - t.ends_at) / 60) <= $4 OR $3 = 0
+                            THEN 'done' ELSE 'overdue' END
         WHERE t.id = $1 AND t.status = 'active'
       RETURNING t.status, t.zone_id`,
-      [t.id, staffId, t.overtime_per_minute ?? 0],
+      [t.id, staffId, t.overtime_per_minute ?? 0, overtimeGraceMinutes()],
     );
     const row = rows[0];
     if (row?.status === "done") await releasePair(c, row.zone_id);
@@ -696,7 +711,7 @@ function ubClock(t: string | Date): string {
 
 export function reminderText(endsAt: string | Date, now: string | Date, perMinute: number): string {
   const left = Math.max(1, remainingMinutes(endsAt, now));
-  const fee = perMinute > 0 ? ` Хэтэрсэн минут бүрт ${perMinute.toLocaleString("en-US")}₮.` : "";
+  const fee = perMinute > 0 ? ` 10 минутаас хойш хэтэрсэн минут бүрт ${perMinute.toLocaleString("en-US")}₮.` : "";
   return `Төв цэнгэлдэх: Мөсөн гулгуурын цаг тань ${ubClock(endsAt)}-д дуусна (${left} минут үлдлээ).${fee}`;
 }
 
