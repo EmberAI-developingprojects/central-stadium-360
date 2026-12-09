@@ -1,7 +1,8 @@
-import type { AdminRinkExport, AdminRinkExportRow, PaymentMethod, VenueTicketStatus } from "@cs360/shared";
+import type { AdminRinkExport, AdminRinkExportRow, RinkPayKind, VenueTicketStatus } from "@cs360/shared";
 import { buildXlsx, type XlsxCell, type XlsxSheet } from "./xlsx";
 
-const PAY: Record<PaymentMethod, string> = { qpay: "QPay", card: "Карт", cash: "Бэлэн" };
+/** "Карт" is the kiosk's card reader, "POS" the Касс's terminal. */
+const PAY: Record<RinkPayKind, string> = { qpay: "QPay", card: "Карт", pos: "POS", cash: "Бэлэн" };
 
 const STATUS: Partial<Record<VenueTicketStatus, string>> = {
   valid: "Эхлээгүй",
@@ -77,12 +78,12 @@ function ticketsSheet(rows: AdminRinkExportRow[]): XlsxSheet {
 }
 
 function summarySheet(rows: AdminRinkExportRow[]): XlsxSheet {
-  type Day = { count: number; kiosk: number; cashier: number; tickets: number; overtime: number; by: Record<PaymentMethod, number> };
+  type Day = { count: number; kiosk: number; cashier: number; tickets: number; overtime: number; by: Record<RinkPayKind, number> };
   const days = new Map<string, Day>();
   for (const r of rows) {
     let d = days.get(r.sale_day);
     if (!d) {
-      d = { count: 0, kiosk: 0, cashier: 0, tickets: 0, overtime: 0, by: { qpay: 0, card: 0, cash: 0 } };
+      d = { count: 0, kiosk: 0, cashier: 0, tickets: 0, overtime: 0, by: { qpay: 0, card: 0, pos: 0, cash: 0 } };
       days.set(r.sale_day, d);
     }
     d.count += 1;
@@ -102,6 +103,7 @@ function summarySheet(rows: AdminRinkExportRow[]): XlsxSheet {
     d.tickets + d.overtime,
     d.by.qpay,
     d.by.card,
+    d.by.pos,
     d.by.cash,
   ];
   const all = [...days.values()].reduce<Day>(
@@ -111,9 +113,9 @@ function summarySheet(rows: AdminRinkExportRow[]): XlsxSheet {
       cashier: a.cashier + d.cashier,
       tickets: a.tickets + d.tickets,
       overtime: a.overtime + d.overtime,
-      by: { qpay: a.by.qpay + d.by.qpay, card: a.by.card + d.by.card, cash: a.by.cash + d.by.cash },
+      by: { qpay: a.by.qpay + d.by.qpay, card: a.by.card + d.by.card, pos: a.by.pos + d.by.pos, cash: a.by.cash + d.by.cash },
     }),
-    { count: 0, kiosk: 0, cashier: 0, tickets: 0, overtime: 0, by: { qpay: 0, card: 0, cash: 0 } },
+    { count: 0, kiosk: 0, cashier: 0, tickets: 0, overtime: 0, by: { qpay: 0, card: 0, pos: 0, cash: 0 } },
   );
   return {
     name: "Өдрийн нэгтгэл",
@@ -126,7 +128,8 @@ function summarySheet(rows: AdminRinkExportRow[]): XlsxSheet {
       { header: "Хэтэрсэн төлбөр ₮", kind: "int", width: 13 },
       { header: "Нийт орлого ₮", kind: "int", width: 13 },
       { header: "QPay ₮", kind: "int", width: 12 },
-      { header: "Карт ₮", kind: "int", width: 12 },
+      { header: "Карт (киоск) ₮", kind: "int", width: 12 },
+      { header: "POS ₮", kind: "int", width: 12 },
       { header: "Бэлэн ₮", kind: "int", width: 12 },
     ],
     rows: [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, d]) => [ymd(day), ...line(d)]),

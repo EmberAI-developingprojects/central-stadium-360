@@ -1685,7 +1685,7 @@ describe("cashier", () => {
       assert.equal(list.json.data.rows[0].settled_by_name, "Карт Болд");
       assert.equal(list.json.data.rows[0].overtime_paid_via, "card");
       const live = await call(app, "GET", "/admin/rink/live", { token: admin.token });
-      assert.ok(live.json.data.totals.overtime_paid_card >= 9000);
+      assert.ok(live.json.data.totals.overtime_paid_pos >= 9000, "overtime by card is the Касс POS");
       assert.equal(live.json.data.done_today.find((s: { code: string }) => s.code === code).settled_by_name, "Карт Болд");
     });
 
@@ -1746,8 +1746,9 @@ describe("cashier", () => {
     });
   });
 
-  it("counts cashier sales in the admin by QPay, card and cash", async () => {
+  it("counts cashier sales in the admin by QPay, POS and cash, apart from the kiosk's card", async () => {
     const before = (await call(app, "GET", "/admin/rink/live", { token: admin.token })).json.data.totals;
+    const kioskBefore = (await call(app, "GET", "/admin/kiosk/stats", { token: admin.token })).json.data;
     const rink = await cashierRink();
     await sell({ phone: "88770001", zone_id: zoneOf(rink, "38"), hours: 2, method: "cash" });
     await sell({ phone: "88770002", zone_id: zoneOf(rink, "38"), hours: 2, method: "card" });
@@ -1755,10 +1756,23 @@ describe("cashier", () => {
     const t = live.json.data.totals;
     assert.equal(t.sales.cash.count - (before.sales.cash?.count ?? 0), 1);
     assert.equal(t.sales.cash.amount - (before.sales.cash?.amount ?? 0), 30000);
-    assert.equal(t.sales.card.amount - before.sales.card.amount, 30000);
+    assert.equal(t.sales.pos.count - (before.sales.pos?.count ?? 0), 1);
+    assert.equal(t.sales.pos.amount - (before.sales.pos?.amount ?? 0), 30000);
+    assert.equal(t.sales.card.amount - before.sales.card.amount, 0, "the kiosk's card is not the Касс POS");
     const s = live.json.data.active.find((x: { payment_method: string; phone: string }) => x.phone === "88770001");
     assert.equal(s.payment_method, "cash");
     assert.equal(s.started_by_name !== undefined, true);
+    const pos = live.json.data.active.find((x: { phone: string }) => x.phone === "88770002");
+    assert.equal(pos.payment_method, "pos");
+    // A kiosk card sale stays "card".
+    const [kioskCode] = await buy(rink, "40", 1, "88770003");
+    const again = (await call(app, "GET", "/admin/rink/live", { token: admin.token })).json.data;
+    assert.equal(again.active.find((x: { code: string }) => x.code === kioskCode).payment_method, "card");
+    // The kiosk page leaves the Касс out: only the kiosk sale shows there.
+    const kioskAfter = (await call(app, "GET", "/admin/kiosk/stats", { token: admin.token })).json.data;
+    assert.equal(kioskAfter.revenue - kioskBefore.revenue, 20000);
+    const orders = (await call(app, "GET", `/admin/kiosk/orders?eventId=${rink.id}`, { token: admin.token })).json.data;
+    assert.equal(orders.length, 1);
   });
 });
 

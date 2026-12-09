@@ -484,7 +484,7 @@ function ReconciliationPanel() {
               </div>
               <div className="flex justify-between text-[12px] text-zinc-500 mt-2 tabular-nums max-[640px]:flex-wrap max-[640px]:gap-x-3 max-[640px]:gap-y-0.5">
                 <span>QPay {money(mix?.qpay ?? 0)}</span>
-                <span>Карт, бэлэн {money(mix?.card ?? 0)}</span>
+                <span>Карт {money(mix?.card ?? 0)}</span>
               </div>
             </div>
           </div>
@@ -504,7 +504,7 @@ function ReconciliationPanel() {
                       <th style={{ textAlign: "center" }}>Захиалга</th>
                       <th style={{ textAlign: "center" }}>Тасалбар</th>
                       <th style={{ textAlign: "right" }}>QPay</th>
-                      <th style={{ textAlign: "right" }}>Карт, бэлэн</th>
+                      <th style={{ textAlign: "right" }}>Карт</th>
                       <th style={{ textAlign: "right" }}>Нийт</th>
                     </tr>
                   </thead>
@@ -585,7 +585,7 @@ function ReconciliationPanel() {
                       </span>
                     </div>
                     <div className={ADMIN_MOBILE_ROW_CLS}>
-                      <span className={ADMIN_MOBILE_LABEL_CLS}>Карт, бэлэн</span>
+                      <span className={ADMIN_MOBILE_LABEL_CLS}>Карт</span>
                       <span className={`${ADMIN_MOBILE_VALUE_CLS} tabular-nums`}>
                         {money(k.card)}
                       </span>

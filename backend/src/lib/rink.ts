@@ -8,6 +8,7 @@ import type {
   AdminRinkLive,
   AdminRinkSession,
   RinkBoard,
+  RinkPayKind,
   RinkCashierLive,
   RinkOvertimeInvoice,
   RinkScanResult,
@@ -45,6 +46,7 @@ type TicketRow = {
   zone_id: string;
   day_no: number | null;
   payment_method: "qpay" | "card" | "cash" | null;
+  pay_kind: RinkPayKind | null;
   started_at: string | null;
   ends_at: string | null;
   ended_at: string | null;
@@ -73,8 +75,15 @@ type TicketRow = {
 export const staffNameSql = (alias: string) =>
   `coalesce(nullif(trim(${alias}.full_name), ''), nullif(${alias}.phone, ''), ${alias}.email)`;
 
+/**
+ * How the admin sees a sale's payment: a card at the Касс is its POS terminal,
+ * kept apart from the kiosk's card reader.
+ */
+const PAY_KIND_SQL = (o: string) =>
+  `CASE WHEN ${o}.channel = 'cashier' AND ${o}.payment_method = 'card' THEN 'pos' ELSE ${o}.payment_method END`;
+
 const TICKET_SQL = `
-  SELECT t.id, t.code, t.status, t.zone_id, t.day_no, o.payment_method, t.started_at, t.ends_at, t.ended_at,
+  SELECT t.id, t.code, t.status, t.zone_id, t.day_no, o.payment_method, ${PAY_KIND_SQL("o")} AS pay_kind, t.started_at, t.ends_at, t.ended_at,
          t.overtime_minutes, t.overtime_amount, t.overtime_paid_via, t.overtime_paid_at,
          t.overtime_invoice_id, t.overtime_qr_text,
          o.buyer_phone, o.paid_at,
@@ -983,10 +992,12 @@ export async function rinkLive(day?: string | null): Promise<VenueResult<AdminRi
     qpay_amount: number;
     card_amount: number;
     cash_amount: number;
+    pos_count: number;
+    pos_amount: number;
     now: string;
   }>(
     `WITH o AS (
-       SELECT o.id, o.payment_method, o.total
+       SELECT o.id, ${PAY_KIND_SQL("o")} AS payment_method, o.total
          FROM public.venue_orders o
          JOIN public.events e ON e.id = o.event_id
         WHERE e.kind = 'rink' AND o.status = 'paid'
@@ -999,16 +1010,18 @@ export async function rinkLive(day?: string | null): Promise<VenueResult<AdminRi
             (SELECT count(*) FROM t WHERE payment_method = 'qpay')::int AS qpay_count,
             (SELECT count(*) FROM t WHERE payment_method = 'card')::int AS card_count,
             (SELECT count(*) FROM t WHERE payment_method = 'cash')::int AS cash_count,
+            (SELECT count(*) FROM t WHERE payment_method = 'pos')::int AS pos_count,
             (SELECT coalesce(sum(total), 0) FROM o WHERE payment_method = 'qpay')::int AS qpay_amount,
             (SELECT coalesce(sum(total), 0) FROM o WHERE payment_method = 'card')::int AS card_amount,
             (SELECT coalesce(sum(total), 0) FROM o WHERE payment_method = 'cash')::int AS cash_amount,
+            (SELECT coalesce(sum(total), 0) FROM o WHERE payment_method = 'pos')::int AS pos_amount,
             now() AS now`,
     [theDay],
   );
   const session = (r: TicketRow): AdminRinkSession => ({
     ...toView(r),
     phone: r.buyer_phone,
-    payment_method: r.payment_method,
+    payment_method: r.pay_kind,
     paid_at: iso(r.paid_at),
     started_by_name: r.started_by_name,
     ended_by_name: r.ended_by_name,
@@ -1042,12 +1055,13 @@ export async function rinkLive(day?: string | null): Promise<VenueResult<AdminRi
           qpay: { count: totals[0].qpay_count, amount: totals[0].qpay_amount },
           card: { count: totals[0].card_count, amount: totals[0].card_amount },
           cash: { count: totals[0].cash_count, amount: totals[0].cash_amount },
+          pos: { count: totals[0].pos_count, amount: totals[0].pos_amount },
         },
         on_ice: active.length,
         overdue: overdue.length,
         overtime_paid_qpay: paid("qpay"),
         overtime_paid_cash: paid("cash"),
-        overtime_paid_card: paid("card"),
+        overtime_paid_pos: paid("card"),
       },
     },
   };
@@ -1093,7 +1107,7 @@ export async function rinkExport(from: string, to: string): Promise<VenueResult<
                 WHERE it->>'zone_id' = t.zone_id::text LIMIT 1),
               (o.total / greatest(1, (SELECT count(*) FROM public.venue_tickets x WHERE x.order_id = o.id)))::int
             ) AS price,
-            o.payment_method,
+            ${PAY_KIND_SQL("o")} AS payment_method,
             ${staffNameSql("us")} AS sold_by_name,
             t.status, t.started_at, t.ended_at,
             ${staffNameSql("ue")} AS ended_by_name,
@@ -1133,7 +1147,8 @@ export async function rinkExport(from: string, to: string): Promise<VenueResult<
         ended_by_name: r.ended_by_name,
         overtime_minutes: r.overtime_minutes,
         overtime_amount: r.overtime_amount,
-        overtime_paid_via: r.overtime_paid_via,
+        // Overtime by card is always taken at the Касс's POS.
+        overtime_paid_via: r.overtime_paid_via === "card" ? "pos" : r.overtime_paid_via,
         overtime_paid_at: iso(r.overtime_paid_at),
         // A QPay payment is taken by QPay, whoever had the QR open.
         settled_by_name: r.overtime_paid_via && r.overtime_paid_via !== "qpay" ? r.settled_by_name : null,

@@ -67,7 +67,7 @@ function overtimeText(r: AdminScannedTicket): string | null {
   const amount = `${r.overtime_minutes} мин, ${r.overtime_amount.toLocaleString("en-US")}₮`;
   if (r.overtime_paid_via === "qpay") return `${amount}, QPay`;
   if (r.overtime_paid_via === "cash") return `${amount}, бэлэн (${r.settled_by_name ?? UNKNOWN})`;
-  if (r.overtime_paid_via === "card") return `${amount}, карт (${r.settled_by_name ?? UNKNOWN})`;
+  if (r.overtime_paid_via === "card") return `${amount}, POS (${r.settled_by_name ?? UNKNOWN})`;
   return `${amount}, төлөөгүй`;
 }
 

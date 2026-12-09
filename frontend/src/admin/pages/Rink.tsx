@@ -18,6 +18,7 @@ import type {
   AdminRinkInput,
   AdminRinkLive,
   AdminRinkSession,
+  RinkPayKind,
 } from "@cs360/shared";
 import { api } from "../../lib/api";
 import {
@@ -344,14 +345,19 @@ const SIZE_ROW_CLS =
 const SIZE_LABEL_CLS =
   "hidden max-[640px]:block mb-1 text-[12.5px] text-zinc-600";
 
-type PayFilter = "all" | "qpay" | "card" | "cash";
-const PAY_LABEL: Record<"qpay" | "card" | "cash", string> = {
+type PayFilter = "all" | RinkPayKind;
+/** "Карт" is the kiosk's card reader; "POS" is the Касс's terminal. */
+const PAY_LABEL: Record<RinkPayKind, string> = {
   qpay: "QPay",
   card: "Карт",
+  pos: "POS",
   cash: "Бэлэн",
 };
 
-/** Бүгд / QPay / Карт / Бэлэн: how the ticket was paid (cash only at the Касс). */
+/** Overtime by card is always taken on the Касс's POS. */
+const overtimeLabel = (via: "qpay" | "cash" | "card") => (via === "card" ? "POS" : PAY_LABEL[via]);
+
+/** Бүгд / QPay / Карт / POS / Бэлэн: how the ticket was paid (POS and cash only at the Касс). */
 function PayFilterBar({
   value,
   onChange,
@@ -373,7 +379,7 @@ function PayFilterBar({
     >
       <span className="text-[13px] text-zinc-600 mr-1">Тасалбарын төлбөр:</span>
       <div className="inline-flex rounded-lg border border-[#e4e4e7] bg-zinc-50 p-0.5">
-        {(["all", "qpay", "card", "cash"] as PayFilter[]).map((v) => (
+        {(["all", "qpay", "card", "pos", "cash"] as PayFilter[]).map((v) => (
           <button
             key={v}
             type="button"
@@ -398,7 +404,7 @@ function PayBadge({ method }: { method: AdminRinkSession["payment_method"] }) {
   if (!method) return <span className="text-zinc-400">—</span>;
   return (
     <span
-      className={`${ADMIN_BADGE_CLS} ${method === "qpay" ? "!bg-blue-50 !text-[#1A26A0]" : method === "cash" ? "!bg-emerald-50 !text-emerald-800" : "!bg-zinc-100 !text-zinc-700"}`}
+      className={`${ADMIN_BADGE_CLS} ${method === "qpay" ? "!bg-blue-50 !text-[#1A26A0]" : method === "cash" ? "!bg-emerald-50 !text-emerald-800" : method === "pos" ? "!bg-amber-50 !text-amber-800" : "!bg-zinc-100 !text-zinc-700"}`}
     >
       {PAY_LABEL[method]}
     </span>
@@ -592,7 +598,7 @@ function SessionTable({
                             <span
                               className={`${ADMIN_BADGE_CLS} ${ADMIN_BADGE_PAID_CLS}`}
                             >
-                              {PAY_LABEL[s.overtime_paid_via]}
+                              {overtimeLabel(s.overtime_paid_via)}
                             </span>
                             {s.settled_by_name && (
                               <span className="block mt-0.5 text-[12.5px] text-zinc-600">
@@ -848,7 +854,7 @@ export default function Rink() {
               label: isToday ? "Өнөөдөр зарсан" : `${dayLabel}-нд зарсан`,
               value: String(live.totals.sold_today),
               sub: sales
-                ? `QPay ${sales.qpay.count} · Карт ${sales.card.count} · Бэлэн ${sales.cash?.count ?? 0}`
+                ? `QPay ${sales.qpay.count} · Карт ${sales.card.count} · POS ${sales.pos?.count ?? 0} · Бэлэн ${sales.cash?.count ?? 0}`
                 : undefined,
             },
             {
@@ -856,10 +862,11 @@ export default function Rink() {
               value: mnt(
                 (sales?.qpay.amount ?? 0) +
                   (sales?.card.amount ?? 0) +
+                  (sales?.pos?.amount ?? 0) +
                   (sales?.cash?.amount ?? 0),
               ),
               sub: sales
-                ? `QPay ${mnt(sales.qpay.amount)} · Карт ${mnt(sales.card.amount)} · Бэлэн ${mnt(sales.cash?.amount ?? 0)}`
+                ? `QPay ${mnt(sales.qpay.amount)} · Карт ${mnt(sales.card.amount)} · POS ${mnt(sales.pos?.amount ?? 0)} · Бэлэн ${mnt(sales.cash?.amount ?? 0)}`
                 : undefined,
             },
             {
@@ -867,9 +874,9 @@ export default function Rink() {
               value: mnt(
                 live.totals.overtime_paid_qpay +
                   live.totals.overtime_paid_cash +
-                  (live.totals.overtime_paid_card ?? 0),
+                  (live.totals.overtime_paid_pos ?? 0),
               ),
-              sub: `QPay ${mnt(live.totals.overtime_paid_qpay)} · Карт ${mnt(live.totals.overtime_paid_card ?? 0)} · Бэлэн ${mnt(live.totals.overtime_paid_cash)}`,
+              sub: `QPay ${mnt(live.totals.overtime_paid_qpay)} · POS ${mnt(live.totals.overtime_paid_pos ?? 0)} · Бэлэн ${mnt(live.totals.overtime_paid_cash)}`,
             },
           ]}
         />

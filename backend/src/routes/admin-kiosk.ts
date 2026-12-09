@@ -111,7 +111,9 @@ adminKiosk.get("/stats", async (c) => {
   }
   const { data, error } = await admin
     .from("venue_orders")
-    .select("status,total");
+    .select("status,total")
+    // The rink cashier's (Касс) sales are not kiosk sales.
+    .eq("channel", "kiosk");
   if (error) {
     return c.json({ ok: false, error: error.message } as const, 500);
   }
@@ -172,6 +174,7 @@ adminKiosk.get("/sell-through", async (c) => {
       .from("venue_orders")
       .select("items")
       .eq("status", "paid")
+      .eq("channel", "kiosk")
       .in("event_id", eventIds);
     if (paidErr) {
       return c.json({ ok: false, error: paidErr.message } as const, 500);
@@ -265,7 +268,8 @@ adminKiosk.get("/reconciliation", async (c) => {
 
   let query = admin
     .from("venue_orders")
-    .select("id,kiosk_id,payment_method,total,status,paid_at");
+    .select("id,kiosk_id,payment_method,total,status,paid_at")
+    .eq("channel", "kiosk");
   if (eventId) query = query.eq("event_id", eventId);
   const { data, error } = await query;
   if (error) {
@@ -525,6 +529,7 @@ adminKiosk.get("/orders", async (c) => {
   let query = admin
     .from("venue_orders")
     .select(`${ORDER_COLS},events:events(title),venue_tickets(count)`)
+    .eq("channel", "kiosk")
     .order("created_at", { ascending: false });
   if (status && status !== "all") query = query.eq("status", status);
   if (eventId) query = query.eq("event_id", eventId);

@@ -20,7 +20,7 @@ import { minutesLabel, minutesLeft, mnt, ubClock } from "./format";
 
 const METHOD_LABEL: Record<PaymentMethod, string> = {
   qpay: "QPay",
-  card: "Карт",
+  card: "POS",
   cash: "Бэлэн мөнгө",
 };
 
@@ -30,8 +30,8 @@ const ERRORS: Record<string, string> = {
   invalid_zone: "Размерын жагсаалт шинэчлэгдсэн байна. Дахин сонгоно уу.",
   no_rink_on_sale: "Худалдаалж буй мөсөн гулгуур алга. Админ хэсгээс асаана уу.",
   event_not_on_sale: "Мөсөн гулгуур худалдаанаас хасагдсан байна.",
-  qpay_not_configured: "QPay тохируулагдаагүй байна. Карт эсвэл бэлнээр авна уу.",
-  qpay_invoice_failed: "QPay QR үүсгэж чадсангүй. Дахин оролдох эсвэл карт, бэлнээр авна уу.",
+  qpay_not_configured: "QPay тохируулагдаагүй байна. POS эсвэл бэлнээр авна уу.",
+  qpay_invoice_failed: "QPay QR үүсгэж чадсангүй. Дахин оролдох эсвэл POS, бэлнээр авна уу.",
   qpay_cancel_failed: "QPay-г цуцалж чадсангүй. Дахин оролдоно уу.",
   qpay_check_failed: "QPay-с хариу ирсэнгүй. Хэсэг хүлээгээд дахин оролдоно уу.",
   invalid_input: "Мэдээлэл дутуу байна.",
@@ -402,7 +402,7 @@ function SellPanel({
         <section className="rounded-2xl bg-white text-zinc-950 p-5 flex flex-col gap-3">
           <p className="m-0 text-center text-[16px]">
             <strong className="text-[26px] block mb-1">{mnt(amount)}</strong>
-            {step.method === "card" ? "картаар төлсөн үү?" : "бэлнээр хүлээн авсан уу?"}
+            {step.method === "card" ? "POS-оор төлсөн үү?" : "бэлнээр хүлээн авсан уу?"}
           </p>
           <button
             type="button"
@@ -410,7 +410,7 @@ function SellPanel({
             onClick={() => void sell(step.method)}
             className="rounded-xl bg-emerald-600 text-white border-0 cursor-pointer font-bold py-4 text-[17px] disabled:opacity-60 font-[inherit]"
           >
-            {busy ? "Бүртгэж байна…" : step.method === "card" ? "Тийм, картаар төлсөн" : "Тийм, хүлээн авсан"}
+            {busy ? "Бүртгэж байна…" : step.method === "card" ? "Тийм, POS-оор төлсөн" : "Тийм, хүлээн авсан"}
           </button>
           <button
             type="button"
@@ -426,7 +426,7 @@ function SellPanel({
           <span className="text-[14px] font-semibold text-zinc-700">Төлбөр</span>
           <div className="grid grid-cols-3 gap-2">
             <PayButton label="QPay" disabled={!ready || busy} onClick={() => void sell("qpay")} busy={busy} />
-            <PayButton label="Карт" disabled={!ready || busy} onClick={() => setStep({ kind: "confirm", method: "card" })} />
+            <PayButton label="POS" disabled={!ready || busy} onClick={() => setStep({ kind: "confirm", method: "card" })} />
             <PayButton label="Бэлэн мөнгө" disabled={!ready || busy} onClick={() => setStep({ kind: "confirm", method: "cash" })} />
           </div>
           {!ready && (
@@ -621,7 +621,7 @@ function IcePanel({
                   onPaid={(paid) => {
                     setOpen(null);
                     setGone((g) => new Set(g).add(t.code));
-                    setToast(`${t.number ?? t.code}: ${mnt(paid.overtime_amount)} ${paid.overtime_paid_via === "qpay" ? "QPay-ээр" : paid.overtime_paid_via === "card" ? "картаар" : "бэлнээр"} төлөгдлөө`);
+                    setToast(`${t.number ?? t.code}: ${mnt(paid.overtime_amount)} ${paid.overtime_paid_via === "qpay" ? "QPay-ээр" : paid.overtime_paid_via === "card" ? "POS-оор" : "бэлнээр"} төлөгдлөө`);
                     void reload();
                   }}
                 />
@@ -783,7 +783,7 @@ export function OvertimePay({ ticket, onPaid }: { ticket: RinkTicketView; onPaid
             QPay
           </button>
           <button type="button" disabled={busy} onClick={() => setStep({ kind: "confirm", via: "card" })} className="rounded-xl bg-zinc-950 text-white border-0 cursor-pointer font-bold py-4 text-[15px] disabled:opacity-60 font-[inherit]">
-            Карт
+            POS
           </button>
           <button type="button" disabled={busy} onClick={() => setStep({ kind: "confirm", via: "cash" })} className="rounded-xl bg-zinc-950 text-white border-0 cursor-pointer font-bold py-4 text-[15px] disabled:opacity-60 font-[inherit]">
             Бэлэн мөнгө
@@ -800,7 +800,7 @@ export function OvertimePay({ ticket, onPaid }: { ticket: RinkTicketView; onPaid
           <p className="m-0 text-[14px] text-zinc-500 text-center">Банкны аппаар уншуулж төлнө үү. Төлөгдмөгц автоматаар шинэчлэгдэнэ.</p>
           <div className="grid grid-cols-2 gap-2 w-full">
             <button type="button" disabled={busy} onClick={() => setStep({ kind: "confirm", via: "card", invoice: step.invoice })} className="rounded-xl bg-zinc-950 text-white border-0 font-semibold py-3.5 cursor-pointer disabled:opacity-60 font-[inherit]">
-              Картаар
+              POS-оор
             </button>
             <button type="button" disabled={busy} onClick={() => setStep({ kind: "confirm", via: "cash", invoice: step.invoice })} className="rounded-xl bg-zinc-950 text-white border-0 font-semibold py-3.5 cursor-pointer disabled:opacity-60 font-[inherit]">
               Бэлнээр
@@ -816,7 +816,7 @@ export function OvertimePay({ ticket, onPaid }: { ticket: RinkTicketView; onPaid
         <div className="flex flex-col gap-2">
           <p className="m-0 text-center text-[15px]">
             <strong className="text-[22px] block">{mnt(ticket.overtime_amount)}</strong>
-            {step.via === "card" ? "картаар төлсөн үү?" : "бэлнээр хүлээн авсан уу?"}
+            {step.via === "card" ? "POS-оор төлсөн үү?" : "бэлнээр хүлээн авсан уу?"}
             {step.invoice && <span className="block mt-1 text-[13.5px] text-zinc-600">QPay QR автоматаар цуцлагдана.</span>}
           </p>
           <button type="button" disabled={busy} onClick={() => void confirm(step.via)} className="rounded-xl bg-emerald-600 text-white border-0 cursor-pointer font-bold py-4 text-[16px] disabled:opacity-60 font-[inherit]">

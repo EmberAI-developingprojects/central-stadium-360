@@ -325,6 +325,12 @@ export interface PaymentStatus {
 
 /** Cash is taken only at the rink cashier (Касс), never at the kiosk. */
 export type PaymentMethod = "qpay" | "card" | "cash";
+/**
+ * How the admin groups rink money: a card paid at the Касс (or any overtime by
+ * card, always taken by staff) is "pos", the cashier's own terminal; "card" is
+ * the kiosk's card reader only.
+ */
+export type RinkPayKind = PaymentMethod | "pos";
 export type VenueTicketStatus =
   | "valid"
   | "used"
@@ -741,8 +747,8 @@ export interface AdminRinkInput {
 
 export interface AdminRinkSession extends RinkTicketView {
   phone: string | null;
-  /** How the ticket was paid for (kiosk: QPay or card; cashier: also cash). */
-  payment_method: PaymentMethod | null;
+  /** How the ticket was paid for: kiosk QPay or card; Касс QPay, POS or cash. */
+  payment_method: RinkPayKind | null;
   paid_at: string | null;
   started_by_name: string | null;
   ended_by_name: string | null;
@@ -762,12 +768,13 @@ export interface AdminRinkLive {
   totals: {
     sold_today: number;
     /** Today's ticket sales by payment (kiosk and cashier): tickets and money taken. */
-    sales: Record<PaymentMethod, { count: number; amount: number }>;
+    sales: Record<RinkPayKind, { count: number; amount: number }>;
     on_ice: number;
     overdue: number;
     overtime_paid_qpay: number;
     overtime_paid_cash: number;
-    overtime_paid_card: number;
+    /** Overtime by card: always the Касс's POS terminal. */
+    overtime_paid_pos: number;
   };
 }
 
@@ -783,7 +790,7 @@ export interface AdminRinkExportRow {
   size: string;
   hours: number | null;
   price: number;
-  payment_method: PaymentMethod;
+  payment_method: RinkPayKind;
   sold_by_name: string | null;
   status: VenueTicketStatus;
   started_at: string | null;
@@ -791,7 +798,7 @@ export interface AdminRinkExportRow {
   ended_by_name: string | null;
   overtime_minutes: number | null;
   overtime_amount: number | null;
-  overtime_paid_via: PaymentMethod | null;
+  overtime_paid_via: RinkPayKind | null;
   overtime_paid_at: string | null;
   settled_by_name: string | null;
 }

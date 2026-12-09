@@ -226,7 +226,7 @@ export default function RinkScan() {
               <OvertimePay
                 ticket={ticket}
                 onPaid={(paid) => {
-                  const via = paid.overtime_paid_via === "qpay" ? "QPay-ээр" : paid.overtime_paid_via === "card" ? "картаар" : "бэлнээр";
+                  const via = paid.overtime_paid_via === "qpay" ? "QPay-ээр" : paid.overtime_paid_via === "card" ? "POS-оор" : "бэлнээр";
                   setShown({ ticket: paid, note: `${mnt(paid.overtime_amount)} ${via} төлөгдлөө.` });
                 }}
               />
