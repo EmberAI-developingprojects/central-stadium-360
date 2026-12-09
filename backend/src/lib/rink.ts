@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import type {
   AdminRink,
+  AdminRinkExport,
+  AdminRinkExportRow,
   AdminRinkInput,
   AdminRinkLive,
   AdminRinkSession,
@@ -1047,6 +1049,95 @@ export async function rinkLive(day?: string | null): Promise<VenueResult<AdminRi
         overtime_paid_cash: paid("cash"),
         overtime_paid_card: paid("card"),
       },
+    },
+  };
+}
+
+/** Longest span the admin may download at once. */
+export const RINK_EXPORT_MAX_DAYS = 400;
+
+/**
+ * Every rink ticket sold from `from` to `to` (YYYY-MM-DD, Ulaanbaatar, both
+ * included), oldest first, with what was paid for it and for any time over.
+ * No phone numbers: the file leaves the admin.
+ */
+export async function rinkExport(from: string, to: string): Promise<VenueResult<AdminRinkExport>> {
+  const d = db();
+  if (!d) return NO_DB;
+  const { rows } = await d.query<{
+    sale_day: string;
+    paid_at: Date | string | null;
+    code: string;
+    day_no: number | null;
+    channel: string | null;
+    size: string;
+    duration_minutes: number | null;
+    price: number | null;
+    payment_method: AdminRinkExportRow["payment_method"];
+    sold_by_name: string | null;
+    status: VenueTicketStatus;
+    started_at: Date | string | null;
+    ended_at: Date | string | null;
+    ended_by_name: string | null;
+    overtime_minutes: number | null;
+    overtime_amount: number | null;
+    overtime_paid_via: AdminRinkExportRow["overtime_paid_via"];
+    overtime_paid_at: Date | string | null;
+    settled_by_name: string | null;
+  }>(
+    `SELECT to_char((o.paid_at AT TIME ZONE '${UB}')::date, 'YYYY-MM-DD') AS sale_day,
+            o.paid_at, t.code, t.day_no, o.channel, z.name_mn AS size,
+            coalesce(t.duration_minutes, e.rink_duration_minutes) AS duration_minutes,
+            coalesce(
+              (SELECT (it->>'unit_price')::int FROM jsonb_array_elements(o.items) it
+                WHERE it->>'zone_id' = t.zone_id::text LIMIT 1),
+              (o.total / greatest(1, (SELECT count(*) FROM public.venue_tickets x WHERE x.order_id = o.id)))::int
+            ) AS price,
+            o.payment_method,
+            ${staffNameSql("us")} AS sold_by_name,
+            t.status, t.started_at, t.ended_at,
+            ${staffNameSql("ue")} AS ended_by_name,
+            t.overtime_minutes, t.overtime_amount, t.overtime_paid_via, t.overtime_paid_at,
+            ${staffNameSql("up")} AS settled_by_name
+       FROM public.venue_tickets t
+       JOIN public.venue_orders o ON o.id = t.order_id
+       JOIN public.events e ON e.id = o.event_id
+       JOIN public.zones z ON z.id = t.zone_id
+       LEFT JOIN public.users us ON us.id = o.sold_by
+       LEFT JOIN public.users ue ON ue.id = t.ended_by
+       LEFT JOIN public.users up ON up.id = t.overtime_settled_by
+      WHERE e.kind = 'rink' AND o.status = 'paid' AND t.status <> 'void'
+        AND (o.paid_at AT TIME ZONE '${UB}')::date BETWEEN $1::date AND $2::date
+      ORDER BY o.paid_at ASC, t.day_no ASC NULLS LAST, t.code ASC`,
+    [from, to],
+  );
+  return {
+    ok: true,
+    data: {
+      from,
+      to,
+      rows: rows.map((r) => ({
+        sale_day: r.sale_day,
+        paid_at: iso(r.paid_at),
+        code: r.code,
+        day_no: r.day_no,
+        channel: r.channel === "cashier" ? "cashier" : "kiosk",
+        size: r.size,
+        hours: r.duration_minutes == null ? null : Math.round((r.duration_minutes / 60) * 100) / 100,
+        price: r.price ?? 0,
+        payment_method: r.payment_method,
+        sold_by_name: r.channel === "cashier" ? r.sold_by_name : null,
+        status: r.status,
+        started_at: iso(r.started_at),
+        ended_at: iso(r.ended_at),
+        ended_by_name: r.ended_by_name,
+        overtime_minutes: r.overtime_minutes,
+        overtime_amount: r.overtime_amount,
+        overtime_paid_via: r.overtime_paid_via,
+        overtime_paid_at: iso(r.overtime_paid_at),
+        // A QPay payment is taken by QPay, whoever had the QR open.
+        settled_by_name: r.overtime_paid_via && r.overtime_paid_via !== "qpay" ? r.settled_by_name : null,
+      })),
     },
   };
 }

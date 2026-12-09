@@ -1382,6 +1382,39 @@ describe("cashier", () => {
     assert.equal((await call(app, "GET", "/scanner/cashier", { token: admin.token })).status, 200);
   });
 
+  it("hands the admin every ticket sold in a span for the Excel file, without phones", async () => {
+    const rink = await cashierRink();
+    const [kioskCode] = await buy(rink, "38", 1, "95100002");
+    const sold = await sell({ phone: "88334456", zone_id: zoneOf(rink, "40"), hours: 3, method: "cash" });
+    const cashCode = (sold.json.data as Sale).ticket!.code;
+    const { rows: d } = await env.sql.query<{ today: string; y: string }>(
+      `SELECT to_char((now() AT TIME ZONE 'Asia/Ulaanbaatar')::date, 'YYYY-MM-DD') AS today,
+              to_char((now() AT TIME ZONE 'Asia/Ulaanbaatar')::date - 1, 'YYYY-MM-DD') AS y`,
+    );
+    const { today, y } = d[0];
+    const res = await call(app, "GET", `/admin/rink/export?from=${y}&to=${today}`, { token: admin.token });
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    assert.equal(res.json.data.from, y);
+    const rows = res.json.data.rows as Record<string, unknown>[];
+    const k = rows.find((r) => r.code === kioskCode)!;
+    const c = rows.find((r) => r.code === cashCode)!;
+    assert.ok(k && c);
+    assert.deepEqual(
+      [k.sale_day, k.channel, k.size, k.price, k.payment_method, k.sold_by_name, k.status],
+      [today, "kiosk", "38", 15000, "card", null, "active"],
+    );
+    assert.deepEqual([c.channel, c.size, c.hours, c.price, c.payment_method], ["cashier", "40", 3, 60000, "cash"]);
+    assert.ok(c.sold_by_name, "the cashier who sold it");
+    assert.ok(rows.every((r) => !("phone" in r) && !JSON.stringify(r).includes("8833")), "no phones in the file");
+    // Only yesterday: today's sales are not in it.
+    const old = await call(app, "GET", `/admin/rink/export?from=${y}&to=${y}`, { token: admin.token });
+    assert.ok(!old.json.data.rows.some((r: { code: string }) => r.code === kioskCode));
+    for (const q of ["from=2026-13-01&to=2026-12-01", `from=${today}&to=${y}`, "from=2025-01-01&to=2026-12-31", "from=x&to=y"]) {
+      assert.equal((await call(app, "GET", `/admin/rink/export?${q}`, { token: admin.token })).status, 400, q);
+    }
+    assert.equal((await call(app, "GET", `/admin/rink/export?from=${today}&to=${today}`, { token: scanner.token })).status, 403);
+  });
+
   it("offers the newest rink on sale with each size's hourly price and pairs left", async () => {
     const rink = await cashierRink();
     const res = await call(app, "GET", "/scanner/cashier", { token: scanner.token });

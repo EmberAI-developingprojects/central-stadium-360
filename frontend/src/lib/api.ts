@@ -40,6 +40,7 @@ import type {
   UserRole,
   AdminRink,
   AdminRinkInput,
+  AdminRinkExport,
   AdminRinkLive,
   RinkBoard,
   RinkOvertimeInvoice,
@@ -523,6 +524,12 @@ export const api = {
       /** `day` (YYYY-MM-DD) picks the day for the money and the finished list; today when empty. */
       live: (day?: string | null) =>
         request<AdminRinkLive>("GET", `/api/admin/rink/live${day ? `?date=${encodeURIComponent(day)}` : ""}`),
+      /** Every ticket sold from `from` to `to` (YYYY-MM-DD, both included), for the Excel file. */
+      export: (from: string, to: string) =>
+        request<AdminRinkExport>(
+          "GET",
+          `/api/admin/rink/export?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+        ),
     },
 
     kiosk: {

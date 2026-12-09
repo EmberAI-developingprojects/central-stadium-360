@@ -13,6 +13,7 @@
   "dependencies": {
     "@cs360/shared": "workspace:*",
     "@tinymce/tinymce-react": "^6.3.0",
+    "fflate": "0.8.3",
     "hls.js": "^1.6.16",
     "i18next": "^26.3.0",
     "jsqr": "^1.4.0",

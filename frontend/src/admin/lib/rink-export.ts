@@ -1,0 +1,146 @@
+import type { AdminRinkExport, AdminRinkExportRow, PaymentMethod, VenueTicketStatus } from "@cs360/shared";
+import { buildXlsx, type XlsxCell, type XlsxSheet } from "./xlsx";
+
+const PAY: Record<PaymentMethod, string> = { qpay: "QPay", card: "Карт", cash: "Бэлэн" };
+
+const STATUS: Partial<Record<VenueTicketStatus, string>> = {
+  valid: "Эхлээгүй",
+  active: "Мөсөн дээр",
+  overdue: "Төлбөр хүлээж буй",
+  done: "Дууссан",
+  used: "Дууссан",
+};
+
+/** Ulaanbaatar is UTC+8 all year: the Date's UTC fields become the wall-clock time. */
+function ubTime(iso: string | null): Date | null {
+  if (!iso) return null;
+  const t = Date.parse(iso);
+  return Number.isNaN(t) ? null : new Date(t + 8 * 3_600_000);
+}
+
+function ymd(day: string): Date {
+  return new Date(`${day}T00:00:00Z`);
+}
+
+/** Overtime money actually taken (an unpaid overdue ticket owes, but has not paid). */
+function overtimePaid(r: AdminRinkExportRow): number {
+  return r.overtime_paid_via ? r.overtime_amount ?? 0 : 0;
+}
+
+function ticketsSheet(rows: AdminRinkExportRow[]): XlsxSheet {
+  const sum = (f: (r: AdminRinkExportRow) => number) => rows.reduce((s, r) => s + f(r), 0);
+  return {
+    name: "Тасалбар",
+    filter: true,
+    columns: [
+      { header: "Огноо", kind: "date", width: 11 },
+      { header: "Зарсан цаг", kind: "datetime", width: 16 },
+      { header: "Дугаар", kind: "text", width: 8 },
+      { header: "Суваг", kind: "text", width: 8 },
+      { header: "Размер", kind: "text", width: 8 },
+      { header: "Хугацаа (цаг)", kind: "decimal", width: 9 },
+      { header: "Үнэ ₮", kind: "int", width: 10 },
+      { header: "Төлбөр", kind: "text", width: 8 },
+      { header: "Зарсан ажилтан", kind: "text", width: 18 },
+      { header: "Төлөв", kind: "text", width: 16 },
+      { header: "Эхэлсэн", kind: "datetime", width: 16 },
+      { header: "Дууссан", kind: "datetime", width: 16 },
+      { header: "Гутал хураасан", kind: "text", width: 18 },
+      { header: "Хэтэрсэн (мин)", kind: "int", width: 9 },
+      { header: "Хэтэрсэн төлбөр ₮", kind: "int", width: 11 },
+      { header: "Хэтэрсэн төлбөрийн төрөл", kind: "text", width: 11 },
+      { header: "Хэтэрсэн төлбөр авсан", kind: "text", width: 18 },
+    ],
+    rows: rows.map((r): XlsxCell[] => [
+      ymd(r.sale_day),
+      ubTime(r.paid_at),
+      r.day_no == null ? null : String(r.day_no).padStart(3, "0"),
+      r.channel === "cashier" ? "Касс" : "Киоск",
+      r.size,
+      r.hours,
+      r.price,
+      PAY[r.payment_method] ?? r.payment_method,
+      r.sold_by_name,
+      STATUS[r.status] ?? r.status,
+      ubTime(r.started_at),
+      ubTime(r.ended_at),
+      r.ended_by_name,
+      r.overtime_minutes || null,
+      r.overtime_amount || null,
+      r.overtime_paid_via ? PAY[r.overtime_paid_via] : r.overtime_amount ? "Төлөөгүй" : null,
+      r.settled_by_name,
+    ]),
+    footer: rows.length
+      ? ["Нийт", `${rows.length} тасалбар`, null, null, null, null, sum((r) => r.price), null, null, null, null, null, null, null, sum(overtimePaid), "төлсөн дүн"]
+      : undefined,
+  };
+}
+
+function summarySheet(rows: AdminRinkExportRow[]): XlsxSheet {
+  type Day = { count: number; kiosk: number; cashier: number; tickets: number; overtime: number; by: Record<PaymentMethod, number> };
+  const days = new Map<string, Day>();
+  for (const r of rows) {
+    let d = days.get(r.sale_day);
+    if (!d) {
+      d = { count: 0, kiosk: 0, cashier: 0, tickets: 0, overtime: 0, by: { qpay: 0, card: 0, cash: 0 } };
+      days.set(r.sale_day, d);
+    }
+    d.count += 1;
+    d[r.channel] += 1;
+    d.tickets += r.price;
+    d.by[r.payment_method] = (d.by[r.payment_method] ?? 0) + r.price;
+    const ot = overtimePaid(r);
+    d.overtime += ot;
+    if (ot && r.overtime_paid_via) d.by[r.overtime_paid_via] = (d.by[r.overtime_paid_via] ?? 0) + ot;
+  }
+  const line = (d: Day): XlsxCell[] => [
+    d.count,
+    d.kiosk,
+    d.cashier,
+    d.tickets,
+    d.overtime,
+    d.tickets + d.overtime,
+    d.by.qpay,
+    d.by.card,
+    d.by.cash,
+  ];
+  const all = [...days.values()].reduce<Day>(
+    (a, d) => ({
+      count: a.count + d.count,
+      kiosk: a.kiosk + d.kiosk,
+      cashier: a.cashier + d.cashier,
+      tickets: a.tickets + d.tickets,
+      overtime: a.overtime + d.overtime,
+      by: { qpay: a.by.qpay + d.by.qpay, card: a.by.card + d.by.card, cash: a.by.cash + d.by.cash },
+    }),
+    { count: 0, kiosk: 0, cashier: 0, tickets: 0, overtime: 0, by: { qpay: 0, card: 0, cash: 0 } },
+  );
+  return {
+    name: "Өдрийн нэгтгэл",
+    columns: [
+      { header: "Огноо", kind: "date", width: 11 },
+      { header: "Зарсан тасалбар", kind: "int", width: 10 },
+      { header: "Киоск", kind: "int", width: 8 },
+      { header: "Касс", kind: "int", width: 8 },
+      { header: "Тасалбарын орлого ₮", kind: "int", width: 13 },
+      { header: "Хэтэрсэн төлбөр ₮", kind: "int", width: 13 },
+      { header: "Нийт орлого ₮", kind: "int", width: 13 },
+      { header: "QPay ₮", kind: "int", width: 12 },
+      { header: "Карт ₮", kind: "int", width: 12 },
+      { header: "Бэлэн ₮", kind: "int", width: 12 },
+    ],
+    rows: [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, d]) => [ymd(day), ...line(d)]),
+    footer: ["Нийт", ...line(all)],
+  };
+}
+
+/** The file name, e.g. "Мөсөн гулгуур 2026.12.01–2026.12.08.xlsx". */
+export function rinkExportFilename(from: string, to: string): string {
+  const f = from.replaceAll("-", ".");
+  const t = to.replaceAll("-", ".");
+  return `Мөсөн гулгуур ${f === t ? f : `${f}–${t}`}.xlsx`;
+}
+
+export function buildRinkWorkbook(data: AdminRinkExport): Uint8Array {
+  return buildXlsx([summarySheet(data.rows), ticketsSheet(data.rows)]);
+}

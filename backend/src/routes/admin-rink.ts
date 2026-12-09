@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { createRink, listRinks, rinkLive, updateRink } from "../lib/rink";
+import { createRink, listRinks, rinkExport, rinkLive, RINK_EXPORT_MAX_DAYS, updateRink } from "../lib/rink";
 import { requireAdmin, requireUser, type AuthEnv } from "../middleware/require-user";
 import type { VenueResult } from "../lib/venue";
 
@@ -46,14 +46,28 @@ const rinkSchema = z.object({
 
 adminRink.get("/", async (c) => reply(c, await listRinks()));
 
+/** A real calendar day written YYYY-MM-DD. */
+function realDay(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const t = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(t.getTime()) && t.toISOString().startsWith(s);
+}
+
+adminRink.get("/export", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const from = c.req.query("from") ?? "";
+  const to = c.req.query("to") ?? "";
+  if (!realDay(from) || !realDay(to)) return c.json({ ok: false, error: "invalid_date" } as const, 400);
+  const days = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000;
+  if (days < 0) return c.json({ ok: false, error: "invalid_range" } as const, 400);
+  if (days >= RINK_EXPORT_MAX_DAYS) return c.json({ ok: false, error: "range_too_long" } as const, 400);
+  return reply(c, await rinkExport(from, to));
+});
+
 adminRink.get("/live", async (c) => {
   c.header("Cache-Control", "no-store");
   const day = c.req.query("date");
-  const real = (s: string) => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
-    const t = new Date(`${s}T00:00:00Z`);
-    return !Number.isNaN(t.getTime()) && t.toISOString().startsWith(s);
-  };
+  const real = realDay;
   if (day && !real(day)) return c.json({ ok: false, error: "invalid_date" } as const, 400);
   return reply(c, await rinkLive(day || null));
 });

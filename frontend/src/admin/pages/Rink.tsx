@@ -1,14 +1,36 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Columns, FormBar, ImageField, INPUT_CLS, NumberField, NumberInput, PageHeader, Section, TextField, Toggle } from "../components/Form";
+import {
+  Columns,
+  FormBar,
+  ImageField,
+  INPUT_CLS,
+  NumberField,
+  NumberInput,
+  PageHeader,
+  Section,
+  TextField,
+  Toggle,
+} from "../components/Form";
 import { Stats } from "../components/Stats";
 import { Link } from "react-router-dom";
-import type { AdminRink, AdminRinkInput, AdminRinkLive, AdminRinkSession } from "@cs360/shared";
+import type {
+  AdminRink,
+  AdminRinkInput,
+  AdminRinkLive,
+  AdminRinkSession,
+} from "@cs360/shared";
 import { api } from "../../lib/api";
-import { mnt, minutesLabel, minutesLeft, ubClock } from "../../pages/Rink/format";
+import {
+  mnt,
+  minutesLabel,
+  minutesLeft,
+  ubClock,
+} from "../../pages/Rink/format";
 import { useConfirm } from "../components/ConfirmDialog";
 import { useToast } from "../components/Toast";
 import { LoadingState } from "../components/Skeleton";
 import DatePicker from "../components/DatePicker";
+import { RinkExportDialog } from "../components/RinkExportDialog";
 import {
   ADMIN_ALERT_CLS,
   ADMIN_BADGE_CLS,
@@ -26,7 +48,8 @@ import {
 const LIVE_REFRESH_MS = 10_000;
 
 const ERRORS: Record<string, string> = {
-  count_below_out: "Гутлын тоог одоо гадуур байгаа тооноос бага болгох боломжгүй.",
+  count_below_out:
+    "Гутлын тоог одоо гадуур байгаа тооноос бага болгох боломжгүй.",
   invalid_price: "Размер бүрийн үнийг оруулна уу.",
   duplicate_size: "Размер давхардсан байна.",
   sizes_required: "Дор хаяж нэг размер оруулна уу.",
@@ -60,7 +83,11 @@ function toForm(r: AdminRink): Form {
     duration: String(r.duration_minutes),
     overtime: String(r.overtime_per_minute),
     on_sale: r.on_sale,
-    sizes: r.sizes.map((s) => ({ size: s.size, price: String(s.price), count: String(s.count) })),
+    sizes: r.sizes.map((s) => ({
+      size: s.size,
+      price: String(s.price),
+      count: String(s.count),
+    })),
   };
 }
 
@@ -69,19 +96,38 @@ function toInput(f: Form): AdminRinkInput | string {
   const duration = int(f.duration);
   const overtime = int(f.overtime);
   if (!f.title.trim()) return "Нэр оруулна уу.";
-  if (Number.isNaN(duration) || duration < 1) return "Гулгах хугацааг минутаар оруулна уу.";
+  if (Number.isNaN(duration) || duration < 1)
+    return "Гулгах хугацааг минутаар оруулна уу.";
   if (Number.isNaN(overtime)) return "Хэтэрсэн минутын төлбөрийг оруулна уу.";
   const sizes = f.sizes
     .filter((s) => s.size.trim() || s.price.trim() || s.count.trim())
-    .map((s) => ({ size: s.size.trim(), price: int(s.price), count: int(s.count || "0") }));
+    .map((s) => ({
+      size: s.size.trim(),
+      price: int(s.price),
+      count: int(s.count || "0"),
+    }));
   if (sizes.length === 0) return "Дор хаяж нэг размер оруулна уу.";
-  if (sizes.some((s) => !s.size || Number.isNaN(s.count))) return "Размер бүрийн дугаар, тоог оруулна уу.";
+  if (sizes.some((s) => !s.size || Number.isNaN(s.count)))
+    return "Размер бүрийн дугаар, тоог оруулна уу.";
   const unpriced = sizes.find((s) => Number.isNaN(s.price) || s.price < 1);
   if (unpriced) return `Размер ${unpriced.size}: үнийг оруулна уу.`;
-  return { title: f.title.trim(), image: f.image.trim(), duration_minutes: duration, overtime_per_minute: overtime, on_sale: f.on_sale, sizes };
+  return {
+    title: f.title.trim(),
+    image: f.image.trim(),
+    duration_minutes: duration,
+    overtime_per_minute: overtime,
+    on_sale: f.on_sale,
+    sizes,
+  };
 }
 
-function RinkSettings({ rink, onSaved }: { rink: AdminRink | null; onSaved: (r: AdminRink) => void }) {
+function RinkSettings({
+  rink,
+  onSaved,
+}: {
+  rink: AdminRink | null;
+  onSaved: (r: AdminRink) => void;
+}) {
   const toast = useToast();
   const [form, setForm] = useState<Form>(rink ? toForm(rink) : EMPTY_FORM);
   const [error, setError] = useState("");
@@ -92,9 +138,13 @@ function RinkSettings({ rink, onSaved }: { rink: AdminRink | null; onSaved: (r: 
     if (rink) setForm(toForm(rink));
   }, [rink]);
 
-  const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const set = <K extends keyof Form>(k: K, v: Form[K]) =>
+    setForm((f) => ({ ...f, [k]: v }));
   const setSize = (i: number, patch: Partial<SizeRow>) =>
-    setForm((f) => ({ ...f, sizes: f.sizes.map((s, j) => (j === i ? { ...s, ...patch } : s)) }));
+    setForm((f) => ({
+      ...f,
+      sizes: f.sizes.map((s, j) => (j === i ? { ...s, ...patch } : s)),
+    }));
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -102,15 +152,22 @@ function RinkSettings({ rink, onSaved }: { rink: AdminRink | null; onSaved: (r: 
     const input = toInput(form);
     if (typeof input === "string") return setError(input);
     setBusy(true);
-    const res = rink ? await api.admin.rink.update(rink.id, input) : await api.admin.rink.create(input);
+    const res = rink
+      ? await api.admin.rink.update(rink.id, input)
+      : await api.admin.rink.create(input);
     setBusy(false);
-    if (!res.ok) return setError(ERRORS[res.error] ?? `Хадгалж чадсангүй (${res.error}).`);
+    if (!res.ok)
+      return setError(ERRORS[res.error] ?? `Хадгалж чадсангүй (${res.error}).`);
     toast.success("Өөрчлөлт хадгалагдлаа.");
     onSaved(res.data);
   };
 
   return (
-    <form onSubmit={onSubmit} noValidate className="flex max-w-[860px] flex-col gap-5">
+    <form
+      onSubmit={onSubmit}
+      noValidate
+      className="flex max-w-[860px] flex-col gap-5"
+    >
       <Section title="Киоск дээр зарах">
         <Toggle
           label="Мөсөн гулгуурын тасалбар зарж байна"
@@ -118,7 +175,13 @@ function RinkSettings({ rink, onSaved }: { rink: AdminRink | null; onSaved: (r: 
           checked={form.on_sale}
           onChange={(v) => set("on_sale", v)}
         />
-        <TextField label="Нэр" required value={form.title} onChange={(v) => set("title", v)} hint="Киоск болон тасалбар дээр харагдана." />
+        <TextField
+          label="Нэр"
+          required
+          value={form.title}
+          onChange={(v) => set("title", v)}
+          hint="Киоск болон тасалбар дээр харагдана."
+        />
         <ImageField
           label="Kiosk-ийн баннер зураг"
           hint="Kiosk-ийн нүүр болон мөсөн гулгуурын хуудасны дээд хэсэгт гарна. Хэвтээ зураг (жишээ нь 1920×720). Захууд нь бага зэрэг тайрагдаж болох тул гол хэсгийг голд нь байрлуулна. Оруулахгүй бол энгийн дэвсгэр гарна."
@@ -132,7 +195,15 @@ function RinkSettings({ rink, onSaved }: { rink: AdminRink | null; onSaved: (r: 
 
       <Section title="Хугацаа">
         <Columns>
-          <NumberField label="Гулгах хугацаа" required value={form.duration} onChange={(v) => set("duration", v)} unit="минут" placeholder="120" hint="Киоскоос авсан тасалбарын хугацаа. Худалдан авмагц эхэлнэ." />
+          <NumberField
+            label="Гулгах хугацаа"
+            required
+            value={form.duration}
+            onChange={(v) => set("duration", v)}
+            unit="минут"
+            placeholder="120"
+            hint="Киоскоос авсан тасалбарын хугацаа. Худалдан авмагц эхэлнэ."
+          />
           <NumberField
             label="Хэтэрсэн минут бүрийн төлбөр"
             required
@@ -140,15 +211,25 @@ function RinkSettings({ rink, onSaved }: { rink: AdminRink | null; onSaved: (r: 
             onChange={(v) => set("overtime", v)}
             unit="₮"
             placeholder="3,000"
-            hint={form.overtime ? `Эхний 10 минут үнэгүй. Жишээ: 25 минут хэтэрвэл 15 минутынх, ${mnt(Number(form.overtime) * 15)}.` : "Эхний 10 минут хэтэрвэл төлбөргүй."}
+            hint={
+              form.overtime
+                ? `Эхний 10 минут үнэгүй. Жишээ: 25 минут хэтэрвэл 15 минутынх, ${mnt(Number(form.overtime) * 15)}.`
+                : "Эхний 10 минут хэтэрвэл төлбөргүй."
+            }
           />
         </Columns>
       </Section>
 
-      <Section title="Гутал ба үнэ" hint="Размер бүрийн үнэ, хэдэн хос байгааг оруулна. Бүгд гадуур байгаа размер киоск дээр зарагдахгүй.">
+      <Section
+        title="Гутал ба үнэ"
+        hint="Размер бүрийн үнэ, хэдэн хос байгааг оруулна. Бүгд гадуур байгаа размер киоск дээр зарагдахгүй."
+      >
         {form.sizes.length > 0 && (
           <div>
-            <div className={`${SIZE_ROW_CLS} border-b border-[#e6e8ee] pb-2 text-[12.5px] text-zinc-600 max-[640px]:hidden`} aria-hidden="true">
+            <div
+              className={`${SIZE_ROW_CLS} border-b border-[#e6e8ee] pb-2 text-[12.5px] text-zinc-600 max-[640px]:hidden`}
+              aria-hidden="true"
+            >
               <span>Размер</span>
               <span>Үнэ</span>
               <span>Нийт хос</span>
@@ -160,18 +241,39 @@ function RinkSettings({ rink, onSaved }: { rink: AdminRink | null; onSaved: (r: 
               const live = outBySize.get(s.size.trim());
               const out = live?.out ?? 0;
               return (
-                <div key={i} className={`${SIZE_ROW_CLS} border-b border-[#eceef3] py-3`}>
+                <div
+                  key={i}
+                  className={`${SIZE_ROW_CLS} border-b border-[#eceef3] py-3`}
+                >
                   <div>
                     <span className={SIZE_LABEL_CLS}>Размер</span>
-                    <input aria-label={`${i + 1}-р размер`} inputMode="numeric" className={INPUT_CLS} value={s.size} placeholder="38" onChange={(e) => setSize(i, { size: e.target.value })} />
+                    <input
+                      aria-label={`${i + 1}-р размер`}
+                      inputMode="numeric"
+                      className={INPUT_CLS}
+                      value={s.size}
+                      placeholder="38"
+                      onChange={(e) => setSize(i, { size: e.target.value })}
+                    />
                   </div>
                   <div>
                     <span className={SIZE_LABEL_CLS}>Үнэ</span>
-                    <NumberInput aria-label={`Размер ${s.size || i + 1}: үнэ`} value={s.price} onChange={(v) => setSize(i, { price: v })} unit="₮" placeholder="15,000" />
+                    <NumberInput
+                      aria-label={`Размер ${s.size || i + 1}: үнэ`}
+                      value={s.price}
+                      onChange={(v) => setSize(i, { price: v })}
+                      unit="₮"
+                      placeholder="15,000"
+                    />
                   </div>
                   <div>
                     <span className={SIZE_LABEL_CLS}>Нийт хос</span>
-                    <NumberInput aria-label={`Размер ${s.size || i + 1}: нийт хос`} value={s.count} onChange={(v) => setSize(i, { count: v })} placeholder="0" />
+                    <NumberInput
+                      aria-label={`Размер ${s.size || i + 1}: нийт хос`}
+                      value={s.count}
+                      onChange={(v) => setSize(i, { count: v })}
+                      placeholder="0"
+                    />
                   </div>
                   <span className="text-[14px] tabular-nums text-zinc-700">
                     <span className={SIZE_LABEL_CLS}>Одоо гадуур</span>
@@ -186,9 +288,18 @@ function RinkSettings({ rink, onSaved }: { rink: AdminRink | null; onSaved: (r: 
                       type="button"
                       className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS} ${ADMIN_BTN_DANGER_CLS}`}
                       disabled={out > 0}
-                      title={out > 0 ? "Гадуур байгаа гутал буцаж ирсний дараа хасна" : undefined}
+                      title={
+                        out > 0
+                          ? "Гадуур байгаа гутал буцаж ирсний дараа хасна"
+                          : undefined
+                      }
                       aria-label={`Размер ${s.size || i + 1}: хасах`}
-                      onClick={() => set("sizes", form.sizes.filter((_, j) => j !== i))}
+                      onClick={() =>
+                        set(
+                          "sizes",
+                          form.sizes.filter((_, j) => j !== i),
+                        )
+                      }
                     >
                       Хасах
                     </button>
@@ -199,15 +310,29 @@ function RinkSettings({ rink, onSaved }: { rink: AdminRink | null; onSaved: (r: 
           </div>
         )}
         <div>
-          <button type="button" className={ADMIN_BTN_CLS} onClick={() => set("sizes", [...form.sizes, { size: "", price: "", count: "" }])}>
+          <button
+            type="button"
+            className={ADMIN_BTN_CLS}
+            onClick={() =>
+              set("sizes", [...form.sizes, { size: "", price: "", count: "" }])
+            }
+          >
             Размер нэмэх
           </button>
         </div>
       </Section>
 
       <FormBar error={error}>
-        <button type="submit" disabled={busy} className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_PRIMARY_CLS}`}>
-          {busy ? "Хадгалж байна…" : rink ? "Өөрчлөлтийг хадгалах" : "Мөсөн гулгуур нээх"}
+        <button
+          type="submit"
+          disabled={busy}
+          className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_PRIMARY_CLS}`}
+        >
+          {busy
+            ? "Хадгалж байна…"
+            : rink
+              ? "Өөрчлөлтийг хадгалах"
+              : "Мөсөн гулгуур нээх"}
         </button>
       </FormBar>
     </form>
@@ -216,16 +341,36 @@ function RinkSettings({ rink, onSaved }: { rink: AdminRink | null; onSaved: (r: 
 
 const SIZE_ROW_CLS =
   "grid grid-cols-[110px_160px_110px_1fr_1fr_84px] items-center gap-4 max-[640px]:grid-cols-6 max-[640px]:items-start max-[640px]:gap-3 max-[640px]:[&>*]:col-span-2 max-[640px]:[&>*:nth-child(-n+2)]:col-span-3";
-const SIZE_LABEL_CLS = "hidden max-[640px]:block mb-1 text-[12.5px] text-zinc-600";
+const SIZE_LABEL_CLS =
+  "hidden max-[640px]:block mb-1 text-[12.5px] text-zinc-600";
 
 type PayFilter = "all" | "qpay" | "card" | "cash";
-const PAY_LABEL: Record<"qpay" | "card" | "cash", string> = { qpay: "QPay", card: "Карт", cash: "Бэлэн" };
+const PAY_LABEL: Record<"qpay" | "card" | "cash", string> = {
+  qpay: "QPay",
+  card: "Карт",
+  cash: "Бэлэн",
+};
 
 /** Бүгд / QPay / Карт / Бэлэн: how the ticket was paid (cash only at the Касс). */
-function PayFilterBar({ value, onChange, rows }: { value: PayFilter; onChange: (v: PayFilter) => void; rows: AdminRinkSession[] }) {
-  const count = (v: PayFilter) => (v === "all" ? rows.length : rows.filter((r) => r.payment_method === v).length);
+function PayFilterBar({
+  value,
+  onChange,
+  rows,
+}: {
+  value: PayFilter;
+  onChange: (v: PayFilter) => void;
+  rows: AdminRinkSession[];
+}) {
+  const count = (v: PayFilter) =>
+    v === "all"
+      ? rows.length
+      : rows.filter((r) => r.payment_method === v).length;
   return (
-    <div role="group" aria-label="Тасалбарыг юугаар төлснөөр шүүх" className="flex flex-wrap items-center gap-2">
+    <div
+      role="group"
+      aria-label="Тасалбарыг юугаар төлснөөр шүүх"
+      className="flex flex-wrap items-center gap-2"
+    >
       <span className="text-[13px] text-zinc-600 mr-1">Тасалбарын төлбөр:</span>
       <div className="inline-flex rounded-lg border border-[#e4e4e7] bg-zinc-50 p-0.5">
         {(["all", "qpay", "card", "cash"] as PayFilter[]).map((v) => (
@@ -235,10 +380,13 @@ function PayFilterBar({ value, onChange, rows }: { value: PayFilter; onChange: (
             aria-pressed={value === v}
             onClick={() => onChange(v)}
             className={`cursor-pointer rounded-md border-0 px-3.5 py-1.5 font-[inherit] text-[13px] font-medium transition-colors max-[640px]:min-h-[40px] ${
-              value === v ? "bg-white text-[#1A26A0] shadow-[0_1px_2px_rgba(16,24,40,0.08)]" : "bg-transparent text-zinc-600 hover:text-zinc-900"
+              value === v
+                ? "bg-white text-[#1A26A0] shadow-[0_1px_2px_rgba(16,24,40,0.08)]"
+                : "bg-transparent text-zinc-600 hover:text-zinc-900"
             }`}
           >
-            {v === "all" ? "Бүгд" : PAY_LABEL[v]} <span className="tabular-nums text-zinc-400">{count(v)}</span>
+            {v === "all" ? "Бүгд" : PAY_LABEL[v]}{" "}
+            <span className="tabular-nums text-zinc-400">{count(v)}</span>
           </button>
         ))}
       </div>
@@ -249,14 +397,24 @@ function PayFilterBar({ value, onChange, rows }: { value: PayFilter; onChange: (
 function PayBadge({ method }: { method: AdminRinkSession["payment_method"] }) {
   if (!method) return <span className="text-zinc-400">—</span>;
   return (
-    <span className={`${ADMIN_BADGE_CLS} ${method === "qpay" ? "!bg-blue-50 !text-[#1A26A0]" : method === "cash" ? "!bg-emerald-50 !text-emerald-800" : "!bg-zinc-100 !text-zinc-700"}`}>
+    <span
+      className={`${ADMIN_BADGE_CLS} ${method === "qpay" ? "!bg-blue-50 !text-[#1A26A0]" : method === "cash" ? "!bg-emerald-50 !text-emerald-800" : "!bg-zinc-100 !text-zinc-700"}`}
+    >
       {PAY_LABEL[method]}
     </span>
   );
 }
 
 /** A time with the staff member underneath; `none` names who it was when nobody was. */
-function Scanned({ at, by, none = "Тодорхойгүй" }: { at: string | null; by: string | null; none?: string }) {
+function Scanned({
+  at,
+  by,
+  none = "Тодорхойгүй",
+}: {
+  at: string | null;
+  by: string | null;
+  none?: string;
+}) {
   if (!at) return <>—</>;
   return (
     <>
@@ -288,7 +446,8 @@ function SessionTable({
   return (
     <section>
       <h3 className="m-0 mb-2.5 text-[14px] font-semibold text-zinc-900">
-        {title} <span className="text-zinc-400 font-normal">({rows.length})</span>
+        {title}{" "}
+        <span className="text-zinc-400 font-normal">({rows.length})</span>
       </h3>
       {rows.length === 0 ? (
         <div className={ADMIN_EMPTY_CLS}>
@@ -309,9 +468,19 @@ function SessionTable({
                 <th>Гутал</th>
                 <th className="max-[640px]:hidden">Төлбөр</th>
                 <th className="max-[640px]:hidden">Эхэлсэн (зарсан)</th>
-                {kind === "active" || kind === "waiting" ? <th>Дуусах</th> : <th className="max-[640px]:hidden">Гутал хураасан</th>}
-                <th>{kind === "active" || kind === "waiting" ? "Үлдсэн" : "Нэмэлт төлбөр"}</th>
-                {kind !== "active" && kind !== "waiting" && <th>{kind === "overdue" ? "" : "Төлсөн"}</th>}
+                {kind === "active" || kind === "waiting" ? (
+                  <th>Дуусах</th>
+                ) : (
+                  <th className="max-[640px]:hidden">Гутал хураасан</th>
+                )}
+                <th>
+                  {kind === "active" || kind === "waiting"
+                    ? "Үлдсэн"
+                    : "Нэмэлт төлбөр"}
+                </th>
+                {kind !== "active" && kind !== "waiting" && (
+                  <th>{kind === "overdue" ? "" : "Төлсөн"}</th>
+                )}
                 {kind === "waiting" && <th />}
               </tr>
             </thead>
@@ -319,10 +488,25 @@ function SessionTable({
               {rows.map((s) => {
                 const left = s.ends_at ? minutesLeft(s.ends_at, now) : 0;
                 return (
-                  <tr key={s.code} className={kind === "active" ? (left < 0 ? "bg-red-50" : left <= 5 ? "bg-amber-50" : undefined) : undefined}>
+                  <tr
+                    key={s.code}
+                    className={
+                      kind === "active"
+                        ? left < 0
+                          ? "bg-red-50"
+                          : left <= 5
+                            ? "bg-amber-50"
+                            : undefined
+                        : undefined
+                    }
+                  >
                     <td>
-                      <span className="block text-[16px] font-bold leading-tight tabular-nums text-zinc-900">{s.number ?? "—"}</span>
-                      <span className="block text-[12.5px] tabular-nums text-zinc-600">{s.phone ?? "—"}</span>
+                      <span className="block text-[16px] font-bold leading-tight tabular-nums text-zinc-900">
+                        {s.number ?? "—"}
+                      </span>
+                      <span className="block text-[12.5px] tabular-nums text-zinc-600">
+                        {s.phone ?? "—"}
+                      </span>
                       <span className="hidden max-[640px]:block mt-1">
                         <PayBadge method={s.payment_method} />
                       </span>
@@ -333,7 +517,8 @@ function SessionTable({
                       </span>
                       {kind !== "active" && kind !== "waiting" && (
                         <span className="hidden max-[640px]:block text-[12.5px] text-zinc-600">
-                          Хураасан: {ubClock(s.ended_at)} {s.ended_by_name ?? "тодорхойгүй"}
+                          Хураасан: {ubClock(s.ended_at)}{" "}
+                          {s.ended_by_name ?? "тодорхойгүй"}
                         </span>
                       )}
                     </td>
@@ -343,7 +528,11 @@ function SessionTable({
                     </td>
                     <td className="max-[640px]:hidden">
                       {/* Time starts at purchase: no staff name means the kiosk sold it. */}
-                      <Scanned at={kind === "waiting" ? s.paid_at : s.started_at} by={s.started_by_name} none="Киоск" />
+                      <Scanned
+                        at={kind === "waiting" ? s.paid_at : s.started_at}
+                        by={s.started_by_name}
+                        none="Киоск"
+                      />
                     </td>
                     {kind === "waiting" ? (
                       <td>—</td>
@@ -354,27 +543,45 @@ function SessionTable({
                         <Scanned at={s.ended_at} by={s.ended_by_name} />
                       </td>
                     )}
-                    <td className={kind === "active" && left < 0 ? "text-red-600 font-semibold" : undefined}>
+                    <td
+                      className={
+                        kind === "active" && left < 0
+                          ? "text-red-600 font-semibold"
+                          : undefined
+                      }
+                    >
                       {kind === "waiting"
                         ? "Цаг эхлээгүй"
                         : kind === "active"
-                        ? minutesLabel(left)
-                        : s.overtime_amount
-                          ? `${s.overtime_minutes} мин · ${mnt(s.overtime_amount)}`
-                          : "—"}
+                          ? minutesLabel(left)
+                          : s.overtime_amount
+                            ? `${s.overtime_minutes} мин · ${mnt(s.overtime_amount)}`
+                            : "—"}
                     </td>
                     {kind === "waiting" && (
                       <td className="!pl-0">
-                        <button type="button" className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS} whitespace-nowrap`} onClick={() => onStart?.(s)}>
+                        <button
+                          type="button"
+                          className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS} whitespace-nowrap`}
+                          onClick={() => onStart?.(s)}
+                        >
                           Эхлүүлэх
                         </button>
                       </td>
                     )}
                     {kind === "overdue" && (
                       <td className="!pl-0">
-                        <button type="button" className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS} whitespace-nowrap`} onClick={() => onCash?.(s)}>
-                          <span className="max-[640px]:hidden">Бэлнээр төлсөн</span>
-                          <span className="hidden max-[640px]:inline">Бэлэн</span>
+                        <button
+                          type="button"
+                          className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS} whitespace-nowrap`}
+                          onClick={() => onCash?.(s)}
+                        >
+                          <span className="max-[640px]:hidden">
+                            Бэлнээр төлсөн
+                          </span>
+                          <span className="hidden max-[640px]:inline">
+                            Бэлэн
+                          </span>
                         </button>
                       </td>
                     )}
@@ -382,10 +589,16 @@ function SessionTable({
                       <td>
                         {s.overtime_paid_via ? (
                           <>
-                            <span className={`${ADMIN_BADGE_CLS} ${ADMIN_BADGE_PAID_CLS}`}>
+                            <span
+                              className={`${ADMIN_BADGE_CLS} ${ADMIN_BADGE_PAID_CLS}`}
+                            >
                               {PAY_LABEL[s.overtime_paid_via]}
                             </span>
-                            {s.settled_by_name && <span className="block mt-0.5 text-[12.5px] text-zinc-600">{s.settled_by_name}</span>}
+                            {s.settled_by_name && (
+                              <span className="block mt-0.5 text-[12.5px] text-zinc-600">
+                                {s.settled_by_name}
+                              </span>
+                            )}
                           </>
                         ) : (
                           "—"
@@ -417,7 +630,12 @@ function shiftDay(ymd: string, n: number): string {
 
 /** Today's date in Ulaanbaatar as YYYY-MM-DD. */
 function ubToday(): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ulaanbaatar", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ulaanbaatar",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
 }
 
 export default function Rink() {
@@ -431,10 +649,14 @@ export default function Rink() {
   const [now, setNow] = useState(Date.now());
   // The day for the money and the finished list; null is today.
   const [day, setDay] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   const loadRinks = useCallback(async () => {
     const res = await api.admin.rink.list();
-    if (!res.ok) return setLoadError("Мөсөн гулгуурын мэдээлэл ачаалагдсангүй. Хуудсыг дахин ачаална уу.");
+    if (!res.ok)
+      return setLoadError(
+        "Мөсөн гулгуурын мэдээлэл ачаалагдсангүй. Хуудсыг дахин ачаална уу.",
+      );
     setRinks(res.data);
   }, []);
 
@@ -472,7 +694,8 @@ export default function Rink() {
           ? "QPay-ээр дутуу төлсөн байна. Бэлнээр бүртгэхээс өмнө шалгана уу."
           : "Бүртгэж чадсангүй.",
       );
-    if (res.data.overtime_paid_via === "qpay") toast.error("QPay-ээр аль хэдийн төлсөн байна. Бэлэн мөнгө бүү аваарай.");
+    if (res.data.overtime_paid_via === "qpay")
+      toast.error("QPay-ээр аль хэдийн төлсөн байна. Бэлэн мөнгө бүү аваарай.");
     else toast.success("Бүртгэлээ.");
     void loadLive();
     void loadRinks();
@@ -488,8 +711,12 @@ export default function Rink() {
     if (!ok) return;
     const res = await api.scanner.scan(s.code);
     if (!res.ok) return toast.error("Эхлүүлж чадсангүй.");
-    if (res.data.verdict === "started") toast.success(`${s.number ?? s.code}: цаг эхэллээ, ${ubClock(res.data.ticket?.ends_at)}-д дуусна.`);
-    else if (res.data.verdict === "expired") toast.error("Өмнөх өдрийн тасалбар тул хүчингүй боллоо.");
+    if (res.data.verdict === "started")
+      toast.success(
+        `${s.number ?? s.code}: цаг эхэллээ, ${ubClock(res.data.ticket?.ends_at)}-д дуусна.`,
+      );
+    else if (res.data.verdict === "expired")
+      toast.error("Өмнөх өдрийн тасалбар тул хүчингүй боллоо.");
     else toast.error("Энэ тасалбарын цаг аль хэдийн эхэлсэн байна.");
     void loadLive();
   };
@@ -498,7 +725,8 @@ export default function Rink() {
   if (!rinks) return <LoadingState />;
 
   const rink = rinks[0] ?? null;
-  const byPay = (rows: AdminRinkSession[]) => (pay === "all" ? rows : rows.filter((r) => r.payment_method === pay));
+  const byPay = (rows: AdminRinkSession[]) =>
+    pay === "all" ? rows : rows.filter((r) => r.payment_method === pay);
   const filtered = pay !== "all";
   const sales = live?.totals.sales;
   const today = ubToday();
@@ -509,18 +737,60 @@ export default function Rink() {
 
   return (
     <>
-      <PageHeader title="Мөсөн гулгуур" lead="Гулгаж буй хүмүүс, хэтэрсэн хугацааны төлбөр, үнэ ба гутлын тохиргоо.">
+      <PageHeader
+        title="Мөсөн гулгуур"
+        lead="Гулгаж буй хүмүүс, хэтэрсэн хугацааны төлбөр, үнэ ба гутлын тохиргоо."
+      >
+        <button type="button" className={ADMIN_BTN_CLS} onClick={() => setExporting(true)}>
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 3v12" />
+            <polyline points="7 10 12 15 17 10" />
+            <path d="M5 21h14" />
+          </svg>
+          Excel татах
+        </button>
         <Link to="/scanner" className={ADMIN_BTN_CLS}>
           Касс, LED
         </Link>
       </PageHeader>
 
+      {exporting && (
+        <RinkExportDialog today={today} day={shownDay} onClose={() => setExporting(false)} />
+      )}
+
       {rink && (
         <div className="flex flex-wrap items-center gap-2 mb-3 text-[14px]">
           <span className="text-zinc-600 mr-1">Орлого, дууссан тасалбар</span>
           <div className="inline-flex items-center gap-1">
-            <button type="button" aria-label="Өмнөх өдөр" onClick={() => pickDay(shiftDay(shownDay, -1))} className={DAY_STEP_CLS}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6" /></svg>
+            <button
+              type="button"
+              aria-label="Өмнөх өдөр"
+              onClick={() => pickDay(shiftDay(shownDay, -1))}
+              className={DAY_STEP_CLS}
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <polyline points="15 18 9 12 15 6" />
+              </svg>
             </button>
             <DatePicker
               aria-label="Өдөр сонгох"
@@ -531,12 +801,34 @@ export default function Rink() {
               clearable={false}
               className="w-[150px]"
             />
-            <button type="button" aria-label="Дараагийн өдөр" disabled={isToday} onClick={() => pickDay(shiftDay(shownDay, 1))} className={DAY_STEP_CLS}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6" /></svg>
+            <button
+              type="button"
+              aria-label="Дараагийн өдөр"
+              disabled={isToday}
+              onClick={() => pickDay(shiftDay(shownDay, 1))}
+              className={DAY_STEP_CLS}
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
             </button>
           </div>
           {!isToday && (
-            <button type="button" className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS}`} onClick={() => setDay(null)}>
+            <button
+              type="button"
+              className={`${ADMIN_BTN_CLS} ${ADMIN_BTN_SM_CLS}`}
+              onClick={() => setDay(null)}
+            >
               Өнөөдөр рүү буцах
             </button>
           )}
@@ -546,23 +838,37 @@ export default function Rink() {
       {live && (
         <Stats
           items={[
-            { label: "Мөсөн дээр", value: String(live.totals.on_ice) },
-            { label: "Төлбөр хүлээж буй", value: String(live.totals.overdue), tone: live.totals.overdue > 0 ? "bad" : undefined },
+            { label: "Мөсөн талбай дээр", value: String(live.totals.on_ice) },
+            {
+              label: "Төлбөр хүлээж буй",
+              value: String(live.totals.overdue),
+              tone: live.totals.overdue > 0 ? "bad" : undefined,
+            },
             {
               label: isToday ? "Өнөөдөр зарсан" : `${dayLabel}-нд зарсан`,
               value: String(live.totals.sold_today),
-              sub: sales ? `QPay ${sales.qpay.count} · Карт ${sales.card.count} · Бэлэн ${sales.cash?.count ?? 0}` : undefined,
+              sub: sales
+                ? `QPay ${sales.qpay.count} · Карт ${sales.card.count} · Бэлэн ${sales.cash?.count ?? 0}`
+                : undefined,
             },
             {
               label: "Тасалбарын орлого",
-              value: mnt((sales?.qpay.amount ?? 0) + (sales?.card.amount ?? 0) + (sales?.cash?.amount ?? 0)),
+              value: mnt(
+                (sales?.qpay.amount ?? 0) +
+                  (sales?.card.amount ?? 0) +
+                  (sales?.cash?.amount ?? 0),
+              ),
               sub: sales
                 ? `QPay ${mnt(sales.qpay.amount)} · Карт ${mnt(sales.card.amount)} · Бэлэн ${mnt(sales.cash?.amount ?? 0)}`
                 : undefined,
             },
             {
               label: "Нэмэлт төлбөр",
-              value: mnt(live.totals.overtime_paid_qpay + live.totals.overtime_paid_cash + (live.totals.overtime_paid_card ?? 0)),
+              value: mnt(
+                live.totals.overtime_paid_qpay +
+                  live.totals.overtime_paid_cash +
+                  (live.totals.overtime_paid_card ?? 0),
+              ),
               sub: `QPay ${mnt(live.totals.overtime_paid_qpay)} · Карт ${mnt(live.totals.overtime_paid_card ?? 0)} · Бэлэн ${mnt(live.totals.overtime_paid_cash)}`,
             },
           ]}
@@ -573,12 +879,23 @@ export default function Rink() {
         <div className={ADMIN_TABS_CLS}>
           {(
             [
-              ["now", `Одоо${live ? ` (${live.active.length + live.overdue.length + (live.waiting?.length ?? 0)})` : ""}`],
-              ["done", `${isToday ? "Дууссан" : `${dayLabel} дууссан`}${live ? ` (${live.done_today.length})` : ""}`],
+              [
+                "now",
+                `Одоо${live ? ` (${live.active.length + live.overdue.length + (live.waiting?.length ?? 0)})` : ""}`,
+              ],
+              [
+                "done",
+                `${isToday ? "Дууссан" : `${dayLabel} дууссан`}${live ? ` (${live.done_today.length})` : ""}`,
+              ],
               ["settings", "Тохиргоо"],
             ] as [TabId, string][]
           ).map(([id, label]) => (
-            <button key={id} type="button" className={tab === id ? "is-active" : undefined} onClick={() => setTab(id)}>
+            <button
+              key={id}
+              type="button"
+              className={tab === id ? "is-active" : undefined}
+              onClick={() => setTab(id)}
+            >
               {label}
             </button>
           ))}
@@ -587,20 +904,50 @@ export default function Rink() {
 
       {rink && live && tab === "now" && (
         <div className="flex flex-col gap-4">
-          <PayFilterBar value={pay} onChange={setPay} rows={[...live.overdue, ...live.active, ...(live.waiting ?? [])]} />
+          <PayFilterBar
+            value={pay}
+            onChange={setPay}
+            rows={[...live.overdue, ...live.active, ...(live.waiting ?? [])]}
+          />
           {live.overdue.length > 0 && (
-            <SessionTable title="Нэмэлт төлбөр төлөх хүмүүс" rows={byPay(live.overdue)} now={now} kind="overdue" onCash={onCash} filtered={filtered} />
+            <SessionTable
+              title="Нэмэлт төлбөр төлөх хүмүүс"
+              rows={byPay(live.overdue)}
+              now={now}
+              kind="overdue"
+              onCash={onCash}
+              filtered={filtered}
+            />
           )}
-          <SessionTable title="Мөсөн дээр" rows={byPay(live.active)} now={now} kind="active" filtered={filtered} />
+          <SessionTable
+            title="Мөсөн талбайд"
+            rows={byPay(live.active)}
+            now={now}
+            kind="active"
+            filtered={filtered}
+          />
           {(live.waiting?.length ?? 0) > 0 && (
-            <SessionTable title="Зарагдсан, цаг эхлээгүй" rows={byPay(live.waiting)} now={now} kind="waiting" onStart={onStart} filtered={filtered} />
+            <SessionTable
+              title="Зарагдсан, цаг эхлээгүй"
+              rows={byPay(live.waiting)}
+              now={now}
+              kind="waiting"
+              onStart={onStart}
+              filtered={filtered}
+            />
           )}
         </div>
       )}
       {rink && live && tab === "done" && (
         <div className="flex flex-col gap-4">
           <PayFilterBar value={pay} onChange={setPay} rows={live.done_today} />
-          <SessionTable title={isToday ? "Өнөөдөр дууссан" : `${dayLabel}-нд дууссан`} rows={byPay(live.done_today)} now={now} kind="done" filtered={filtered} />
+          <SessionTable
+            title={isToday ? "Өнөөдөр дууссан" : `${dayLabel}-нд дууссан`}
+            rows={byPay(live.done_today)}
+            now={now}
+            kind="done"
+            filtered={filtered}
+          />
         </div>
       )}
 
@@ -608,7 +955,12 @@ export default function Rink() {
       <div className={rink && tab !== "settings" ? "hidden" : undefined}>
         <RinkSettings
           rink={rink}
-          onSaved={(r) => setRinks((list) => [r, ...(list ?? []).filter((x) => x.id !== r.id)])}
+          onSaved={(r) =>
+            setRinks((list) => [
+              r,
+              ...(list ?? []).filter((x) => x.id !== r.id),
+            ])
+          }
         />
       </div>
     </>

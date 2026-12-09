@@ -771,6 +771,37 @@ export interface AdminRinkLive {
   };
 }
 
+/** One sold rink ticket, for the admin's Excel download. */
+export interface AdminRinkExportRow {
+  /** The day it was sold (YYYY-MM-DD, Ulaanbaatar). */
+  sale_day: string;
+  paid_at: string | null;
+  /** The ticket's QR code. */
+  code: string;
+  day_no: number | null;
+  channel: "kiosk" | "cashier";
+  size: string;
+  hours: number | null;
+  price: number;
+  payment_method: PaymentMethod;
+  sold_by_name: string | null;
+  status: VenueTicketStatus;
+  started_at: string | null;
+  ended_at: string | null;
+  ended_by_name: string | null;
+  overtime_minutes: number | null;
+  overtime_amount: number | null;
+  overtime_paid_via: PaymentMethod | null;
+  overtime_paid_at: string | null;
+  settled_by_name: string | null;
+}
+
+export interface AdminRinkExport {
+  from: string;
+  to: string;
+  rows: AdminRinkExportRow[];
+}
+
 // ---------------------------------------------------------------- rink cashier
 
 export interface RinkCashierSize {
