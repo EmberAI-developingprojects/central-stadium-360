@@ -10,6 +10,8 @@ interface CloudOrderItem {
     zone_name_mn?: string;
     unit_price?: number;
     qty?: number;
+    /** Rink: hours bought on this line (unit_price is then for those hours). */
+    hours?: number;
 }
 interface CloudTicket {
     code?: string;
@@ -18,6 +20,10 @@ interface CloudTicket {
     number?: string | null;
     /** Rink: when the time is up (it starts at purchase). */
     ends_at?: string | null;
+    /** Rink: this ticket's own skating time (a kiosk cart can mix hours). */
+    duration_minutes?: number | null;
+    /** This ticket's price, when the backend sends it. */
+    unit_price?: number | null;
 }
 interface CloudOrder {
     order_id?: string | number;
@@ -144,8 +150,9 @@ export function startCloudPrintPoller(print: typeof printDocument = printDocumen
                     const vatable = config.ebarimtVatable;
                     const items = (order.items ?? []).map((i) => {
                         const lineTotal = (i.qty ?? 1) * (i.unit_price ?? 0);
+                        const hours = i.hours ? `, ${i.hours} цаг` : '';
                         return {
-                            name: `${order.event_title ?? ''} — ${i.zone_name_mn ?? ''}`.replace(/^ — /, ''),
+                            name: `${order.event_title ?? ''} — ${i.zone_name_mn ?? ''}${hours}`.replace(/^ — /, ''),
                             qty: i.qty ?? 1,
                             unitPrice: i.unit_price ?? 0,
                             totalAmount: lineTotal,
@@ -201,7 +208,7 @@ export function startCloudPrintPoller(print: typeof printDocument = printDocumen
                         zone: tk.zone_name_mn ?? '',
                         quantity: 1,
                         seq: all.length > 1 ? `${idx + 1} / ${all.length}` : undefined,
-                        price: priceByZone.get(tk.zone_name_mn),
+                        price: tk.unit_price ?? priceByZone.get(tk.zone_name_mn),
                         startsAt: order.event_start ?? '',
                         purchasedAt: order.paid_at ?? '',
                         venue: config.venueName,
@@ -210,7 +217,7 @@ export function startCloudPrintPoller(print: typeof printDocument = printDocumen
                         compact: hasReceipt,
                         rink: order.kind === 'rink'
                             ? {
-                                durationMinutes: order.rink_duration_minutes ?? 0,
+                                durationMinutes: tk.duration_minutes ?? order.rink_duration_minutes ?? 0,
                                 number: tk.number ?? null,
                                 endsAt: tk.ends_at ?? null,
                             }

@@ -11,6 +11,7 @@ import type {
   VenueOrderItem,
   VenueTicketStatus,
 } from "@cs360/shared";
+import { rinkHoursPrice } from "@cs360/shared";
 import { getDb } from "./db";
 import {
   cancelInvoice,
@@ -94,13 +95,14 @@ export async function createKioskOrder(
     title: string;
     status: string;
     kind?: string;
+    rink_duration_minutes?: number | null;
     show_on_kiosk?: boolean;
   };
   const { data: event, error: evErr } = await withChannelFallback<SaleEvent>(
     (withChannels) =>
       admin
         .from("events")
-        .select("id,title,status,kind" + (withChannels ? ",show_on_kiosk" : ""))
+        .select("id,title,status,kind,rink_duration_minutes" + (withChannels ? ",show_on_kiosk" : ""))
         .eq("id", input.event_id)
         .maybeSingle<SaleEvent>(),
   );
@@ -116,8 +118,15 @@ export async function createKioskOrder(
     buyerPhone = normalizeRinkPhone(buyerPhone);
     if (!buyerPhone) return { ok: false, error: "phone_required", status: 400 };
   }
-  const hours = event.kind === "rink" && opts.hours ? opts.hours : null;
-  if (opts.hours && !hours) return { ok: false, error: "invalid_input", status: 400 };
+  // Rink: hours bought per line (the kiosk sends them per ticket, the cashier
+  // for the whole sale); the size's price is then per hour. An old kiosk that
+  // sends no hours sells the rink's set time at the size's price.
+  const isRink = event.kind === "rink";
+  const hoursOf = (i: KioskOrderItemInput): number | null =>
+    isRink ? (i.hours ?? opts.hours ?? null) : null;
+  if (!isRink && (opts.hours || items.some((i) => i.hours))) {
+    return { ok: false, error: "invalid_input", status: 400 };
+  }
   // Cash is taken by the cashier only.
   if (input.method === "cash" && opts.channel !== "cashier") {
     return { ok: false, error: "invalid_input", status: 400 };
@@ -152,12 +161,14 @@ export async function createKioskOrder(
 
   const orderItems: VenueOrderItem[] = items.map((i) => {
     const z = zones.get(i.zone_id)!;
+    const hours = hoursOf(i);
     return {
       zone_id: z.id,
       zone_name_mn: z.name_mn,
       zone_name_en: z.name_en,
       qty: i.qty,
-      unit_price: hours ? z.price * hours : z.price,
+      // The size's price is for the rink's set time; hours are priced pro rata.
+      unit_price: hours ? rinkHoursPrice(z.price, hours, event.rink_duration_minutes) : z.price,
       ...(hours ? { hours } : {}),
     };
   });
@@ -198,6 +209,7 @@ export async function createKioskOrder(
   }
   try {
     const cashier = opts.channel === "cashier";
+    const rinkHours = isRink && orderItems.some((it) => it.hours);
     // What the customer reads in their bank app: no event name for the rink cashier.
     const rinkLabel = (it: VenueOrderItem) =>
       `Мөсөн гулгуур, размер ${it.zone_name_mn}${it.hours ? `, ${it.hours} цаг` : ""}`;
@@ -206,7 +218,7 @@ export async function createKioskOrder(
       receiverCode: cashier ? "RINK" : input.kiosk_id ?? "KIOSK",
       branchCode: cashier ? "RINK" : input.kiosk_id ?? "KIOSK",
       amountMnt: total,
-      description: cashier
+      description: cashier || rinkHours
         ? `${orderItems.map(rinkLabel).join("; ")}, Төв цэнгэлдэх хүрээлэн`.slice(0, 250)
         : [
         event.title,
@@ -216,7 +228,7 @@ export async function createKioskOrder(
         .join(" — ")
         .slice(0, 250),
       lines: orderItems.map((it) => ({
-        description: cashier ? rinkLabel(it) : `${event.title} — ${it.zone_name_mn}`,
+        description: cashier || rinkHours ? rinkLabel(it) : `${event.title} — ${it.zone_name_mn}`,
         qty: it.qty,
         unitPrice: it.unit_price,
         note: it.zone_name_en || undefined,
@@ -362,11 +374,17 @@ async function settleOrder(order: DbVenueOrder): Promise<KioskOrderStatus> {
   }
 
   const out: KioskTicketOut[] = [];
-  const rows: { order_id: string; zone_id: string; code: string }[] = [];
+  const rows: { order_id: string; zone_id: string; code: string; duration_minutes?: number }[] = [];
   for (const it of order.items) {
     for (let n = 0; n < it.qty; n++) {
       const code = ticketCode();
-      rows.push({ order_id: order.id, zone_id: it.zone_id, code });
+      // Rink hours bought on this line: each ticket keeps its own time.
+      rows.push({
+        order_id: order.id,
+        zone_id: it.zone_id,
+        code,
+        ...(it.hours ? { duration_minutes: it.hours * 60 } : {}),
+      });
       out.push({
         code,
         zone_name_mn: it.zone_name_mn,

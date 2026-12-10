@@ -23,6 +23,18 @@ import {
 } from "../lib/qpay-signature";
 import { withChannelFallback } from "../lib/event-channels";
 import { dayNumberLabel, expireStaleRinkTickets } from "../lib/rink";
+import { RINK_CASHIER_MAX_HOURS, RINK_CASHIER_MIN_HOURS } from "../lib/rink-cashier";
+
+/** A ticket's price: its order line, matched by size and (rink) hours. */
+function ticketPrice(
+  items: VenueOrderItem[],
+  t: { zone_id: string; duration_minutes: number | null },
+): number | null {
+  const line =
+    items.find((i) => i.zone_id === t.zone_id && i.hours != null && i.hours * 60 === t.duration_minutes) ??
+    items.find((i) => i.zone_id === t.zone_id);
+  return line?.unit_price ?? null;
+}
 
 const kiosk = new Hono<KioskEnv>();
 
@@ -265,6 +277,9 @@ kiosk.get("/print-jobs", async (c) => {
         number: dayNumberLabel(t.day_no),
         // Rink: the slip prints when the time is up.
         ends_at: t.ends_at ? new Date(t.ends_at).toISOString() : null,
+        // Rink: this ticket's own time and price (a kiosk cart can mix hours).
+        duration_minutes: t.duration_minutes,
+        unit_price: ticketPrice(o.items ?? [], t),
       })),
     };
   });
@@ -278,6 +293,8 @@ const createOrderSchema = z.object({
       z.object({
         zone_id: z.string().uuid(),
         qty: z.number().int().positive().max(20),
+        // Rink: hours for this line, as the cashier sells them.
+        hours: z.number().int().min(RINK_CASHIER_MIN_HOURS).max(RINK_CASHIER_MAX_HOURS).optional(),
       }),
     )
     .min(1),

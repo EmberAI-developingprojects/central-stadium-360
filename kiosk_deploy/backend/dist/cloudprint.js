@@ -91,8 +91,9 @@ export function startCloudPrintPoller(print = printDocument) {
                     const vatable = config.ebarimtVatable;
                     const items = (order.items ?? []).map((i) => {
                         const lineTotal = (i.qty ?? 1) * (i.unit_price ?? 0);
+                        const hours = i.hours ? `, ${i.hours} цаг` : '';
                         return {
-                            name: `${order.event_title ?? ''} — ${i.zone_name_mn ?? ''}`.replace(/^ — /, ''),
+                            name: `${order.event_title ?? ''} — ${i.zone_name_mn ?? ''}${hours}`.replace(/^ — /, ''),
                             qty: i.qty ?? 1,
                             unitPrice: i.unit_price ?? 0,
                             totalAmount: lineTotal,
@@ -146,7 +147,7 @@ export function startCloudPrintPoller(print = printDocument) {
                         zone: tk.zone_name_mn ?? '',
                         quantity: 1,
                         seq: all.length > 1 ? `${idx + 1} / ${all.length}` : undefined,
-                        price: priceByZone.get(tk.zone_name_mn),
+                        price: tk.unit_price ?? priceByZone.get(tk.zone_name_mn),
                         startsAt: order.event_start ?? '',
                         purchasedAt: order.paid_at ?? '',
                         venue: config.venueName,
@@ -155,7 +156,7 @@ export function startCloudPrintPoller(print = printDocument) {
                         compact: hasReceipt,
                         rink: order.kind === 'rink'
                             ? {
-                                durationMinutes: order.rink_duration_minutes ?? 0,
+                                durationMinutes: tk.duration_minutes ?? order.rink_duration_minutes ?? 0,
                                 number: tk.number ?? null,
                                 endsAt: tk.ends_at ?? null,
                             }

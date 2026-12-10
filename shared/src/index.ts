@@ -27,6 +27,16 @@ export interface TierSpec {
   replay: boolean;
 }
 
+/**
+ * Ice rink: what `hours` cost. A size's price is for the rink's set time
+ * (admin "Гулгах хугацаа", e.g. 120 minutes), so 10,000₮ for 120 minutes
+ * makes 2 hours 10,000₮ and 3 hours 15,000₮. Rounded to whole tugriks.
+ */
+export function rinkHoursPrice(price: number, hours: number, durationMinutes: number | null | undefined): number {
+  const minutes = durationMinutes && durationMinutes > 0 ? durationMinutes : 60;
+  return Math.round((price * hours * 60) / minutes);
+}
+
 export const TICKET_TIERS: Record<TicketTier, TierSpec> = {
   standard: { id: "standard", price: 9900, maxDevices: 1, replay: false },
   multi3: { id: "multi3", price: 14900, maxDevices: 3, replay: false },
@@ -380,7 +390,7 @@ export interface VenueOrderItem {
   zone_name_en: string;
   qty: number;
   unit_price: number;
-  /** Rink cashier: hours bought; unit_price is then the size's price × hours. */
+  /** Rink: hours bought (cashier, or kiosk per line); unit_price is then the size's price × hours. */
   hours?: number;
 }
 
@@ -436,6 +446,8 @@ export interface KioskEvent {
 export interface KioskOrderItemInput {
   zone_id: string;
   qty: number;
+  /** Rink: hours for these tickets; the size's price is then per hour. */
+  hours?: number;
 }
 
 export interface KioskCreateOrderInput {
@@ -822,7 +834,7 @@ export interface RinkCashierSize {
 
 export interface RinkCashierInfo {
   /** The rink on sale; null when there is none. */
-  rink: { id: string; title: string; overtime_per_minute: number } | null;
+  rink: { id: string; title: string; overtime_per_minute: number; duration_minutes: number } | null;
   sizes: RinkCashierSize[];
   /** Hours the cashier may sell in one go. */
   /** Fewest hours the cashier sells. */

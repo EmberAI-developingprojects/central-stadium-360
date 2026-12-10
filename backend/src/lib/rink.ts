@@ -172,6 +172,7 @@ export async function activateRinkOrder(orderId: string): Promise<Map<string, St
     }>(
       `SELECT t.id, t.code, t.day_no, t.status, t.ends_at, o.sold_by, o.channel, o.buyer_phone,
               coalesce(
+                t.duration_minutes,
                 (SELECT (it->>'hours')::int * 60 FROM jsonb_array_elements(o.items) it
                   WHERE it->>'zone_id' = t.zone_id::text AND it ? 'hours' LIMIT 1),
                 nullif(e.rink_duration_minutes, 0),

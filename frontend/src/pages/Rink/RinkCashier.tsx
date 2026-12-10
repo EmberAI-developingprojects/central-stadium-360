@@ -9,6 +9,7 @@ import type {
   RinkOvertimeInvoice,
   RinkTicketView,
 } from "@cs360/shared";
+import { rinkHoursPrice } from "@cs360/shared";
 import { api } from "../../lib/api";
 import { minutesLabel, minutesLeft, mnt, ubClock } from "./format";
 
@@ -177,7 +178,8 @@ function SellPanel({
 
   const size = info?.sizes.find((s) => s.zone_id === zoneId) ?? null;
   const ready = isPhone(phone) && !!size && size.available > 0 && hours >= (info?.min_hours ?? 2);
-  const amount = size ? size.price * hours : 0;
+  // A size's price is for the rink's set time (e.g. 120 minutes); hours pro rata.
+  const amount = size ? rinkHoursPrice(size.price, hours, info?.rink?.duration_minutes) : 0;
 
   const reset = () => {
     setPhone("");
@@ -315,6 +317,8 @@ function SellPanel({
 
   const minHours = info.min_hours ?? 2;
   const hourChoices = Array.from({ length: info.max_hours - minHours + 1 }, (_, i) => i + minHours);
+  // What a size's price buys: the rink's set time, e.g. "2 цаг".
+  const perLabel = hoursLabel(info.rink?.duration_minutes ?? 60);
 
   return (
     <div className="flex flex-col gap-5">
@@ -352,7 +356,7 @@ function SellPanel({
                   type="button"
                   disabled={out}
                   aria-pressed={on}
-                  aria-label={`Размер ${s.size}, цагийн ${mnt(s.price)}, ${out ? "дууссан" : `${s.available} үлдсэн`}`}
+                  aria-label={`Размер ${s.size}, ${mnt(s.price)} / ${perLabel}, ${out ? "дууссан" : `${s.available} үлдсэн`}`}
                   onClick={() => {
                     setZoneId(s.zone_id);
                     setError("");
@@ -362,7 +366,7 @@ function SellPanel({
                   }`}
                 >
                   <span className="text-[24px] font-extrabold leading-none tabular-nums">{s.size}</span>
-                  <span className={`text-[12px] ${on ? "text-white/75" : "text-zinc-500"}`}>{mnt(s.price)}/цаг</span>
+                  <span className={`text-[12px] ${on ? "text-white/75" : "text-zinc-500"}`}>{mnt(s.price)} / {perLabel}</span>
                   <span className={`text-[11.5px] ${on ? "text-white/60" : "text-zinc-400"}`}>
                     {out ? "дууссан" : `${s.available} үлдсэн`}
                   </span>

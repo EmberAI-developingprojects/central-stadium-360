@@ -29,22 +29,71 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
   Zone? _selected;
   int _qty = 1;
 
-  int get _total => (_selected?.price ?? 0) * _qty;
+  /// Rink: tickets put in the cart (size, how many, hours), paid together.
+  final List<OrderItem> _cart = [];
+
+  bool get _isRink => widget.event.isRink;
+  int? get _setMinutes => widget.event.rinkDurationMinutes;
+  int get _cartTotal => _cart.fold(0, (s, i) => s + i.total);
+  int get _cartCount => _cart.fold(0, (n, i) => n + i.qty);
+  int _inCart(Zone z) => _cart.where((i) => i.zone.id == z.id).fold(0, (n, i) => n + i.qty);
+  int _left(Zone z) => z.available - _inCart(z);
+
+  int get _total => _isRink ? _cartTotal : (_selected?.price ?? 0) * _qty;
   int get _maxQty {
-    final avail = _selected?.available ?? 0;
+    final sel = _selected;
+    final avail = sel == null ? 0 : _left(sel);
     return avail < 8 ? avail : 8;
   }
 
   void _continue() {
+    if (_isRink) {
+      // A size picked: ask for the hours first. Otherwise pay for the cart.
+      if (_selected != null) {
+        _askHours();
+      } else if (_cart.isNotEmpty) {
+        _toPayment();
+      }
+      return;
+    }
     final order = TicketOrder(event: widget.event, zone: _selected!, quantity: _qty);
-    // A rink ticket needs the buyer's phone (LED board, SMS) before payment.
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => widget.event.isRink
-            ? RinkPhoneScreen(order: order)
-            : PaymentScreen(order: order),
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => PaymentScreen(order: order)));
+  }
+
+  /// Rink: the hours pop-up. "Сагслах" keeps the buyer here to add another
+  /// size or time; "Төлбөр рүү шилжих" goes on with the whole cart.
+  Future<void> _askHours() async {
+    final zone = _selected!;
+    final qty = _qty;
+    final res = await showDialog<({int hours, bool pay})>(
+      context: context,
+      builder: (_) => _HoursDialog(
+        zone: zone,
+        setMinutes: _setMinutes,
+        qty: qty,
+        cartCount: _cartCount,
+        cartTotal: _cartTotal,
       ),
     );
+    if (res == null || !mounted) return;
+    setState(() {
+      final at = _cart.indexWhere((i) => i.zone.id == zone.id && i.hours == res.hours);
+      if (at >= 0) {
+        final old = _cart[at];
+        _cart[at] = OrderItem(zone: zone, qty: old.qty + qty, hours: res.hours, setMinutes: _setMinutes);
+      } else {
+        _cart.add(OrderItem(zone: zone, qty: qty, hours: res.hours, setMinutes: _setMinutes));
+      }
+      _selected = null;
+      _qty = 1;
+    });
+    if (res.pay) _toPayment();
+  }
+
+  void _toPayment() {
+    final order = TicketOrder.cart(event: widget.event, items: List.of(_cart));
+    // A rink ticket needs the buyer's phone (LED board, SMS) before payment.
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => RinkPhoneScreen(order: order)));
   }
 
   @override
@@ -79,7 +128,7 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
                   Text(event.title, style: KioskText.display),
                   const SizedBox(height: 24),
                   if (event.isRink) ...[
-                    _infoRow(Icons.timer_outlined, s.rinkDuration(event.rinkDurationMinutes ?? 0)),
+                    _infoRow(Icons.timer_outlined, s.rinkHoursRange),
                     const SizedBox(height: 14),
                     _infoRow(Icons.play_circle_outline_rounded, s.rinkStartsAtPurchase),
                     const SizedBox(height: 14),
@@ -103,11 +152,16 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
                         child: ZoneTile(
                           zone: z,
                           title: event.isRink ? s.sizeLabel(z.nameMn) : null,
+                          priceSuffix: event.isRink ? s.pricePer(event.rinkDurationMinutes ?? 60) : null,
                           selected: _selected?.id == z.id,
-                          onTap: () => setState(() {
-                            _selected = z;
-                            _qty = 1;
-                          }),
+                          onTap: () {
+                            // Every pair of this size is already in the cart.
+                            if (_isRink && _left(z) <= 0) return;
+                            setState(() {
+                              _selected = z;
+                              _qty = 1;
+                            });
+                          },
                         ),
                       )),
                 ],
@@ -130,9 +184,58 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
     );
   }
 
+  /// Rink: what is in the cart, each line removable.
+  Widget _cartList() {
+    final s = S.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('${s.cart} · ${s.cartCount(_cartCount)}', style: KioskText.label.copyWith(fontSize: 11)),
+        const SizedBox(height: 10),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 220),
+          child: SingleChildScrollView(
+            child: Column(
+              children: [
+                for (var n = 0; n < _cart.length; n++)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.fromLTRB(18, 6, 6, 6),
+                    decoration: BoxDecoration(
+                      color: AppColors.bg1,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.stroke),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(s.rinkItemLabel(_cart[n]),
+                              style: KioskText.title.copyWith(fontWeight: FontWeight.w600)),
+                        ),
+                        Text(formatMnt(_cart[n].total), style: KioskText.title),
+                        IconButton(
+                          iconSize: 30,
+                          padding: const EdgeInsets.all(12),
+                          color: AppColors.textSoft,
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: () => setState(() => _cart.removeAt(n)),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+      ],
+    );
+  }
+
   Widget _checkoutBar() {
     final s = S.of(context);
     final hasZone = _selected != null;
+    final canGo = hasZone || (_isRink && _cart.isNotEmpty);
     return Container(
       decoration: const BoxDecoration(
         color: AppColors.paper,
@@ -141,6 +244,7 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
       padding: const EdgeInsets.fromLTRB(56, 24, 56, 32),
       child: Column(
         children: [
+          if (_isRink && _cart.isNotEmpty) _cartList(),
           Row(
             children: [
               Column(
@@ -161,7 +265,7 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
                 children: [
                   Text(s.total, style: KioskText.label.copyWith(fontSize: 11)),
                   const SizedBox(height: 6),
-                  Text(hasZone ? formatMnt(_total) : '—',
+                  Text((_isRink ? _cart.isNotEmpty : hasZone) ? formatMnt(_total) : '—',
                       style: KioskText.display.copyWith(fontSize: 40)),
                 ],
               ),
@@ -172,9 +276,165 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
             label: s.continueToPayment,
             icon: Icons.arrow_forward_rounded,
             expand: true,
-            onPressed: hasZone ? _continue : null,
+            onPressed: canGo ? _continue : null,
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Rink: pick the hours for the chosen size, then put it in the cart or pay.
+class _HoursDialog extends StatefulWidget {
+  final Zone zone;
+  final int? setMinutes;
+  final int qty;
+  final int cartCount;
+  final int cartTotal;
+  const _HoursDialog({
+    required this.zone,
+    required this.setMinutes,
+    required this.qty,
+    required this.cartCount,
+    required this.cartTotal,
+  });
+
+  @override
+  State<_HoursDialog> createState() => _HoursDialogState();
+}
+
+class _HoursDialogState extends State<_HoursDialog> {
+  int _hours = rinkMinHours;
+
+  int _price(int h) => rinkHoursPrice(widget.zone.price, h, widget.setMinutes) * widget.qty;
+  int get _line => _price(_hours);
+
+  void _done(bool pay) => Navigator.of(context).pop((hours: _hours, pay: pay));
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final item = OrderItem(zone: widget.zone, qty: widget.qty, hours: _hours, setMinutes: widget.setMinutes);
+    return Dialog(
+      backgroundColor: AppColors.bg1,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 56, vertical: 40),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(28),
+        side: const BorderSide(color: AppColors.stroke),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 820),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(40, 28, 40, 36),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: Text(s.chooseHours, style: KioskText.h1)),
+                  IconButton(
+                    iconSize: 34,
+                    color: AppColors.textSoft,
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '${s.sizeLabel(widget.zone.nameMn)}${widget.qty > 1 ? ' × ${widget.qty}' : ''}  ·  '
+                '${formatMnt(widget.zone.price)} ${s.pricePer(widget.setMinutes ?? 60)}',
+                style: KioskText.body.copyWith(fontSize: 18),
+              ),
+              const SizedBox(height: 26),
+              Wrap(
+                spacing: 14,
+                runSpacing: 14,
+                children: [
+                  for (var h = rinkMinHours; h <= rinkMaxHours; h++) _hourChip(s, h),
+                ],
+              ),
+              const SizedBox(height: 28),
+              const Divider(height: 1),
+              const SizedBox(height: 20),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: Text(s.rinkItemLabel(item),
+                        style: KioskText.title.copyWith(fontWeight: FontWeight.w600)),
+                  ),
+                  Text(formatMnt(_line), style: KioskText.display.copyWith(fontSize: 38)),
+                ],
+              ),
+              if (widget.cartCount > 0) ...[
+                const SizedBox(height: 10),
+                Text(
+                  '${s.cart}: ${s.cartCount(widget.cartCount)} · ${formatMnt(widget.cartTotal)}  →  '
+                  '${s.totalPlain}: ${formatMnt(widget.cartTotal + _line)}',
+                  style: KioskText.body.copyWith(fontSize: 17, color: AppColors.textSoft),
+                ),
+              ],
+              const SizedBox(height: 28),
+              // Stacked, full width: the two choices read as one or the other.
+              PrimaryButton(
+                label: s.continueToPayment,
+                icon: Icons.arrow_forward_rounded,
+                expand: true,
+                onPressed: () => _done(true),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                height: 74,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.magenta,
+                    side: const BorderSide(color: AppColors.magenta, width: 2),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    textStyle: const TextStyle(fontFamily: 'Manrope', fontSize: 21, fontWeight: FontWeight.w700),
+                  ),
+                  icon: const Icon(Icons.add_shopping_cart_rounded, size: 26),
+                  label: Text(s.addToCart),
+                  onPressed: () => _done(false),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(s.addToCartHint, style: KioskText.body.copyWith(fontSize: 16, color: AppColors.textSoft)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _hourChip(S s, int h) {
+    final on = h == _hours;
+    return Material(
+      color: on ? AppColors.magenta : AppColors.bg2,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => setState(() => _hours = h),
+        child: Container(
+          width: 170,
+          padding: const EdgeInsets.symmetric(vertical: 18),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: on ? AppColors.magenta : AppColors.strokeHi, width: 1.4),
+          ),
+          child: Column(
+            children: [
+              Text(s.hoursLabel(h),
+                  style: KioskText.h2.copyWith(color: on ? AppColors.onAccent : AppColors.text)),
+              const SizedBox(height: 4),
+              Text(formatMnt(_price(h)),
+                  style: KioskText.body.copyWith(
+                      fontSize: 17, color: on ? AppColors.onAccent : AppColors.textSoft)),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -1,3 +1,4 @@
+import { rinkHoursPrice } from "@cs360/shared";
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -484,6 +485,62 @@ describe("kiosk sale", () => {
     assert.equal(Number(job.tickets[0].number), (await ticketRow(code)).day_no);
     const raw = JSON.stringify(job);
     assert.ok(!raw.includes("88112233") && !raw.includes("88***233"), "phone sent to the printer");
+  });
+
+  it("sells a cart of sizes with their own hours, priced pro rata from the size's price for the set time", async () => {
+    const rink = await createRink({ sizes: [{ size: "38", count: 5, price: 10000 }, { size: "40", count: 3, price: 12000 }] });
+    const z38 = rink.sizes.find((s) => s.size === "38")!.zone_id;
+    const z40 = rink.sizes.find((s) => s.size === "40")!.zone_id;
+    const bad = await call(app, "POST", "/kiosk/orders", {
+      kiosk: true,
+      body: { event_id: rink.id, items: [{ zone_id: z38, qty: 1, hours: 1 }], method: "card", buyer_phone: "99112234" },
+    });
+    assert.equal(bad.status, 400);
+    const order = await call(app, "POST", "/kiosk/orders", {
+      kiosk: true,
+      body: {
+        event_id: rink.id,
+        items: [
+          { zone_id: z38, qty: 1, hours: 2 },
+          { zone_id: z38, qty: 1, hours: 3 },
+          { zone_id: z40, qty: 2, hours: 4 },
+        ],
+        method: "card",
+        buyer_phone: "99112234",
+      },
+    });
+    assert.equal(order.status, 200, JSON.stringify(order.json));
+    assert.equal(order.json.data.total, 10000 + 15000 + 2 * 24000);
+    const paid = await call(app, "POST", `/kiosk/orders/${order.json.data.order_id}/card-result`, {
+      kiosk: true,
+      body: { approved: true },
+    });
+    assert.equal(paid.status, 200, JSON.stringify(paid.json));
+    const codes = (paid.json.data.tickets as { code: string }[]).map((t) => t.code);
+    assert.equal(codes.length, 4);
+    const minutes = await Promise.all(codes.map(async (c) => (await ticketRow(c)).duration_minutes));
+    assert.deepEqual([...minutes].sort((a, b) => a - b), [120, 180, 240, 240]);
+    assert.equal(await zoneSold(z38), 2);
+    assert.equal(await zoneSold(z40), 2);
+    const jobs = await call(app, "GET", "/kiosk/print-jobs", { kiosk: true });
+    const job = (jobs.json.data as { order_id: string; tickets: { code: string; duration_minutes: number; unit_price: number }[] }[]).find(
+      (j) => j.order_id === order.json.data.order_id,
+    )!;
+    const priced = job.tickets.map((t) => [t.duration_minutes, t.unit_price]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    assert.deepEqual(priced, [[120, 10000], [180, 15000], [240, 24000], [240, 24000]]);
+  });
+
+  it("prices odd set times pro rata, to the tugrik", async () => {
+    assert.equal(rinkHoursPrice(10000, 2, 120), 10000);
+    assert.equal(rinkHoursPrice(10000, 3, 120), 15000);
+    assert.equal(rinkHoursPrice(10000, 2, 90), 13333);
+    assert.equal(rinkHoursPrice(10000, 2, null), 20000);
+  });
+
+  it("an older kiosk that sends no hours still sells the set time at the size's price", async () => {
+    const rink = await createRink();
+    const [code] = await buy(rink, "38");
+    assert.equal((await ticketRow(code)).duration_minutes, 120);
   });
 });
 
@@ -1403,7 +1460,7 @@ describe("cashier", () => {
       [k.sale_day, k.channel, k.size, k.price, k.payment_method, k.sold_by_name, k.status],
       [today, "kiosk", "38", 15000, "card", null, "active"],
     );
-    assert.deepEqual([c.channel, c.size, c.hours, c.price, c.payment_method], ["cashier", "40", 3, 60000, "cash"]);
+    assert.deepEqual([c.channel, c.size, c.hours, c.price, c.payment_method], ["cashier", "40", 3, 30000, "cash"]);
     assert.ok(c.sold_by_name, "the cashier who sold it");
     assert.ok(rows.every((r) => !("phone" in r) && !JSON.stringify(r).includes("8833")), "no phones in the file");
     // Only yesterday: today's sales are not in it.
@@ -1429,7 +1486,7 @@ describe("cashier", () => {
     assert.ok(d.max_hours >= 3);
   });
 
-  it("sells for cash: price × hours, starts the time now, numbers it, and texts the number", async () => {
+  it("sells for cash: the size price is for the set time, hours pro rata, starts the time now, numbers it, and texts the number", async () => {
     const rink = await cashierRink();
     const { lines, result: res } = await captureLogs(() =>
       sell({ phone: "+976 8833-4455", zone_id: zoneOf(rink, "40"), hours: 3, method: "cash" }),
@@ -1438,7 +1495,7 @@ describe("cashier", () => {
     const sale = res.json.data as Sale;
     assert.equal(sale.status, "paid");
     assert.equal(sale.method, "cash");
-    assert.equal(sale.amount, 60000);
+    assert.equal(sale.amount, 30000);
     assert.equal(sale.size, "40");
     assert.equal(sale.hours, 3);
     assert.equal(sale.phone_masked, "88***455");
@@ -1455,7 +1512,7 @@ describe("cashier", () => {
       `SELECT channel, sold_by, payment_method, buyer_phone, total FROM public.venue_orders WHERE id = $1`,
       [sale.order_id],
     );
-    assert.deepEqual(rows[0], { channel: "cashier", sold_by: scanner.id, payment_method: "cash", buyer_phone: "88334455", total: 60000 });
+    assert.deepEqual(rows[0], { channel: "cashier", sold_by: scanner.id, payment_method: "cash", buyer_phone: "88334455", total: 30000 });
     assert.equal(await zoneSold(zoneOf(rink, "40")), 1);
 
     const sms = lines.filter((l) => l.startsWith("[sms:dev]") && l.includes("to=88334455"));
@@ -1475,7 +1532,7 @@ describe("cashier", () => {
     const sale = res.json.data as Sale;
     assert.equal(sale.status, "paid");
     assert.equal(sale.method, "card");
-    assert.equal(sale.amount, 30000);
+    assert.equal(sale.amount, 15000);
     assert.equal(sale.ticket!.duration_minutes, 120);
   });
 
@@ -1485,14 +1542,14 @@ describe("cashier", () => {
     assert.equal(res.status, 200, JSON.stringify(res.json));
     const sale = res.json.data as Sale;
     assert.equal(sale.status, "pending");
-    assert.equal(sale.amount, 30000);
+    assert.equal(sale.amount, 15000);
     assert.ok(sale.qr_text);
     assert.equal(sale.ticket, null);
     assert.equal(await zoneSold(zoneOf(rink, "38")), 1, "the pair is held while the QR is open");
 
     const { rows } = await env.sql.query(`SELECT qpay_invoice_id FROM public.venue_orders WHERE id = $1`, [sale.order_id]);
     const inv = env.qpay.invoices.get(rows[0].qpay_invoice_id)!;
-    assert.equal(inv.amount, 30000);
+    assert.equal(inv.amount, 15000);
     const desc = JSON.stringify(inv.body);
     assert.ok(desc.includes("Мөсөн гулгуур, размер 38, 2 цаг"), desc);
     assert.ok(!desc.includes(rink.id));
@@ -1755,9 +1812,9 @@ describe("cashier", () => {
     const live = await call(app, "GET", "/admin/rink/live", { token: admin.token });
     const t = live.json.data.totals;
     assert.equal(t.sales.cash.count - (before.sales.cash?.count ?? 0), 1);
-    assert.equal(t.sales.cash.amount - (before.sales.cash?.amount ?? 0), 30000);
+    assert.equal(t.sales.cash.amount - (before.sales.cash?.amount ?? 0), 15000);
     assert.equal(t.sales.pos.count - (before.sales.pos?.count ?? 0), 1);
-    assert.equal(t.sales.pos.amount - (before.sales.pos?.amount ?? 0), 30000);
+    assert.equal(t.sales.pos.amount - (before.sales.pos?.amount ?? 0), 15000);
     assert.equal(t.sales.card.amount - before.sales.card.amount, 0, "the kiosk's card is not the Касс POS");
     const s = live.json.data.active.find((x: { payment_method: string; phone: string }) => x.phone === "88770001");
     assert.equal(s.payment_method, "cash");

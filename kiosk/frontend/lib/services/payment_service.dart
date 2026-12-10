@@ -5,7 +5,8 @@ import '../models/payment.dart';
 import '../models/ticket_order.dart';
 
 /// One line of an in-person order: a zone and how many admissions.
-typedef OrderLine = ({String zoneId, int qty});
+/// [hours]: rink only, the hours bought for these tickets.
+typedef OrderLine = ({String zoneId, int qty, int? hours});
 
 /// Talks to the cs360 backend's in-person endpoints (`/api/kiosk/*`). The buyer
 /// is anonymous; the device authenticates with the kiosk key. QPay payment +
@@ -27,7 +28,8 @@ class PaymentService {
     final data = await _post('orders', {
       'event_id': eventId,
       'items': [
-        for (final i in items) {'zone_id': i.zoneId, 'qty': i.qty},
+        for (final i in items)
+          {'zone_id': i.zoneId, 'qty': i.qty, if (i.hours != null) 'hours': i.hours},
       ],
       'method': method.name, // 'qpay' | 'card'
       if (buyerPhone != null && buyerPhone.isNotEmpty) 'buyer_phone': buyerPhone,

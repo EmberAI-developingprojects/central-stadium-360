@@ -27,14 +27,14 @@ export const RINK_CASHIER_MAX_HOURS = 8;
 
 const NO_DB = { ok: false as const, error: "supabase_not_configured", status: 503 };
 
-type CurrentRink = { id: string; title: string; overtime_per_minute: number | null };
+type CurrentRink = { id: string; title: string; overtime_per_minute: number | null; duration_minutes: number | null };
 
 /** The rink on sale: shown on the kiosk and not expired; the newest if several. */
 async function currentRink(): Promise<CurrentRink | null> {
   const d = getDb();
   if (!d) return null;
   const { rows } = await d.query<CurrentRink>(
-    `SELECT id, title, rink_overtime_per_minute AS overtime_per_minute
+    `SELECT id, title, rink_overtime_per_minute AS overtime_per_minute, rink_duration_minutes AS duration_minutes
        FROM public.events
       WHERE kind = 'rink' AND coalesce(show_on_kiosk, true) AND status <> 'expired'
       ORDER BY created_at DESC
@@ -61,7 +61,13 @@ export async function getCashierInfo(): Promise<VenueResult<RinkCashierInfo>> {
   return {
     ok: true,
     data: {
-      rink: { id: rink.id, title: rink.title, overtime_per_minute: rink.overtime_per_minute ?? 0 },
+      rink: {
+        id: rink.id,
+        title: rink.title,
+        overtime_per_minute: rink.overtime_per_minute ?? 0,
+        // A size's price is for this long; the cashier prices hours from it.
+        duration_minutes: rink.duration_minutes && rink.duration_minutes > 0 ? rink.duration_minutes : 60,
+      },
       sizes: rows.map((z) => ({
         zone_id: z.id,
         size: z.name_mn,

@@ -6,6 +6,7 @@ import 'package:stadium_kiosk/models/event.dart';
 import 'package:stadium_kiosk/models/payment.dart';
 import 'package:stadium_kiosk/screens/confirmation_screen.dart';
 import 'package:stadium_kiosk/models/ticket_order.dart';
+import 'package:stadium_kiosk/screens/event_detail_screen.dart';
 import 'package:stadium_kiosk/screens/rink_phone_screen.dart';
 
 Map<String, dynamic> _json({String? kind, int? duration}) => {
@@ -69,13 +70,70 @@ void main() {
     });
   });
 
+  group('cart', () {
+    test('prices each line by the hour and keeps the lines through copyWith', () {
+      final e = Event.fromJson(_json(kind: 'rink', duration: 120));
+      final z = e.zones.single;
+      final o = TicketOrder.cart(event: e, items: [
+        OrderItem(zone: z, qty: 1, hours: 2, setMinutes: 120),
+        OrderItem(zone: z, qty: 2, hours: 3, setMinutes: 120),
+      ]);
+      expect(o.quantity, 3);
+      // 15,000₮ buys the 120-minute set time: 2 h 15,000₮, 3 h 22,500₮.
+      expect(o.total, 15000 + 2 * 22500);
+      expect(rinkHoursPrice(10000, 3, 120), 15000);
+      expect(rinkHoursPrice(10000, 2, 90), 13333);
+      final p = o.copyWith(buyerPhone: '99112234');
+      expect(p.items.map((i) => i.hours), [2, 3]);
+      expect(p.total, o.total);
+      expect(S(Lang.mn).rinkItemLabel(o.items[1]), 'Размер 38 · 3 цаг × 2');
+      // An event order is the one line at the zone's price.
+      final m = TicketOrder(event: Event.fromJson(_json()), zone: z, quantity: 2);
+      expect(m.items.single.hours, isNull);
+      expect(m.total, 30000);
+    });
+  });
+
+  testWidgets('size → hours pop-up → cart, then pay for the whole cart', (tester) async {
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final e = Event.fromJson(_json(kind: 'rink', duration: 120));
+    await tester.pumpWidget(MaterialApp(home: AppLang(child: EventDetailScreen(event: e))));
+    await tester.pump();
+
+    Future<void> pickSizeAndOpen() async {
+      await tester.tap(find.text('Размер 38'));
+      await tester.pump();
+      await tester.tap(find.text('Төлбөр рүү шилжих'));
+      await tester.pumpAndSettle();
+      expect(find.text('Хэдэн цаг гулгах вэ?'), findsOneWidget);
+    }
+
+    await pickSizeAndOpen();
+    await tester.tap(find.text('3 цаг'));
+    await tester.pump();
+    expect(find.text('22,500₮'), findsWidgets);
+    await tester.tap(find.text('Сагслах'));
+    await tester.pumpAndSettle();
+    expect(find.text('Хэдэн цаг гулгах вэ?'), findsNothing);
+    expect(find.text('Размер 38 · 3 цаг'), findsOneWidget);
+
+    await pickSizeAndOpen();
+    await tester.tap(find.text('Төлбөр рүү шилжих').last);
+    await tester.pumpAndSettle();
+    final phone = tester.widget<RinkPhoneScreen>(find.byType(RinkPhoneScreen));
+    expect(phone.order.items.map((i) => (i.qty, i.hours)), [(1, 3), (1, 2)]);
+    expect(phone.order.total, 22500 + 15000);
+  });
+
   group('strings', () {
-    test('a rink shows its duration where an event shows its date', () {
+    test('a rink shows the hours on sale where an event shows its date', () {
       final mn = S(Lang.mn);
       final en = S(Lang.en);
       final rink = Event.fromJson(_json(kind: 'rink', duration: 120));
-      expect(mn.eventWhen(rink), '2 цаг гулгана');
-      expect(en.eventWhen(rink), '2 h on the ice');
+      expect(mn.eventWhen(rink), '2–8 цаг, цагаа сонгоно');
+      expect(en.eventWhen(rink), '2–8 h, you choose');
       expect(mn.rinkDuration(90), '90 минут гулгана');
       expect(mn.sizeLabel('38'), 'Размер 38');
       final match = Event.fromJson(_json());

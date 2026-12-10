@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'app_lang.dart';
 import '../models/event.dart';
+import '../models/ticket_order.dart';
 
 /// All UI strings, localized MN/EN. Access with `S.of(context)`.
 class S {
@@ -99,9 +100,27 @@ class S {
   String rinkEndsAt(String clock) => _t('$clock-д дуусна', 'Ends at $clock');
   String get rinkOvertimeNote =>
       _t('Цаг хэтэрвэл минут бүрт нэмэлт төлбөртэй.', 'Going over time is charged per minute.');
-  /// The "when" line for a card or summary: a rink has a duration, not a date.
-  String eventWhen(Event e) =>
-      e.isRink ? rinkDuration(e.rinkDurationMinutes ?? 0) : eventDate(e.startsAt);
+  /// The "when" line for a card or summary: a rink sells hours, not a date.
+  String eventWhen(Event e) => e.isRink ? rinkHoursRange : eventDate(e.startsAt);
+  String get rinkHoursRange => _t('$rinkMinHours–$rinkMaxHours цаг, цагаа сонгоно',
+      '$rinkMinHours–$rinkMaxHours h, you choose');
+  /// "/ 2 цаг": what a size's price buys (the rink's set time).
+  String pricePer(int minutes) {
+    final mn = minutes % 60 == 0 ? '${minutes ~/ 60} цаг' : '$minutes минут';
+    final en = minutes % 60 == 0 ? '${minutes ~/ 60} h' : '$minutes min';
+    return _t('/ $mn', '/ $en');
+  }
+  String hoursLabel(int h) => _t('$h цаг', '$h h');
+  /// "Размер 38 · 3 цаг × 2"
+  String rinkItemLabel(OrderItem i) =>
+      '${sizeLabel(i.zone.nameMn)} · ${hoursLabel(i.hours ?? 0)}${i.qty > 1 ? ' × ${i.qty}' : ''}';
+  String get chooseHours => _t('Хэдэн цаг гулгах вэ?', 'How many hours?');
+  String get addToCart => _t('Сагслах', 'Add to cart');
+  String get addToCartHint =>
+      _t('Сагсалбал өөр размер, цаг нэмж болно.', 'Add to cart to buy another size or time too.');
+  String get cart => _t('САГС', 'CART');
+  String cartCount(int n) => _t('$n тасалбар', '$n tickets');
+  String get chooseTime => _t('Цаг сонгох', 'Choose time');
 
   String get phoneTitle => _t('Утасны дугаараа оруулна уу', 'Enter your phone number');
   String get phoneHint => _t(

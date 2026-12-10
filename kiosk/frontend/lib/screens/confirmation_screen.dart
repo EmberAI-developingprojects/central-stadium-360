@@ -70,8 +70,9 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
       status: PaymentStatus.paid,
       total: o.total,
       tickets: [
-        for (var i = 0; i < o.quantity; i++)
-          KioskTicket(code: '$ref-${i + 1}', zoneNameMn: o.zone.nameMn, zoneNameEn: o.zone.nameEn),
+        for (final item in o.items)
+          for (var i = 0; i < item.qty; i++)
+            KioskTicket(code: '$ref-${item.zone.nameEn}-${i + 1}', zoneNameMn: item.zone.nameMn, zoneNameEn: item.zone.nameEn),
       ],
     );
   }
@@ -242,7 +243,10 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('${order.event.isRink ? s.sizeLabel(order.zone.nameMn) : order.zone.name(lang)}  ·  ×${order.quantity}',
+                    Text(
+                        order.event.isRink
+                            ? order.items.map(s.rinkItemLabel).join('\n')
+                            : '${order.zone.name(lang)}  ·  ×${order.quantity}',
                         style: KioskText.title.copyWith(fontWeight: FontWeight.w500)),
                     const SizedBox(height: 8),
                     Text(_result.reference,

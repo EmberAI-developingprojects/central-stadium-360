@@ -15,12 +15,16 @@ class ZoneTile extends StatelessWidget {
 
   /// Shown instead of the zone name (a rink shows "Размер 38").
   final String? title;
+
+  /// Shown small after the price, e.g. "/ цаг" at the rink.
+  final String? priceSuffix;
   const ZoneTile({
     super.key,
     required this.zone,
     required this.selected,
     required this.onTap,
     this.title,
+    this.priceSuffix,
   });
 
   @override
@@ -64,7 +68,15 @@ class ZoneTile extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 20),
-                  Text(formatMnt(zone.price), style: KioskText.price),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(formatMnt(zone.price), style: KioskText.price),
+                      if (priceSuffix != null)
+                        Text(priceSuffix!,
+                            style: KioskText.body.copyWith(fontSize: 16, color: AppColors.textSoft)),
+                    ],
+                  ),
                 ],
               ),
             ),

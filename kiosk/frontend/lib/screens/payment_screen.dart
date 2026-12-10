@@ -87,15 +87,17 @@ class _PaymentScreenState extends State<PaymentScreen> {
     );
   }
 
-  List<OrderLine> get _items =>
-      [(zoneId: widget.order.zone.id, qty: widget.order.quantity)];
+  List<OrderLine> get _items => [
+        for (final i in widget.order.items) (zoneId: i.zone.id, qty: i.qty, hours: i.hours),
+      ];
 
   List<Map<String, Object>> get _receiptLines => [
-        {
-          'name': widget.order.zone.nameEn,
-          'qty': widget.order.quantity,
-          'unitPrice': widget.order.zone.price,
-        },
+        for (final i in widget.order.items)
+          {
+            'name': i.hours == null ? i.zone.nameEn : '${i.zone.nameEn}, ${i.hours} h',
+            'qty': i.qty,
+            'unitPrice': i.unitPrice,
+          },
       ];
 
   // ---- Method selection -------------------------------------------------
@@ -276,12 +278,13 @@ class _PaymentScreenState extends State<PaymentScreen> {
       status: PaymentStatus.paid,
       total: widget.order.total,
       tickets: [
-        for (var i = 0; i < widget.order.quantity; i++)
-          KioskTicket(
-            code: '$ref-${i + 1}',
-            zoneNameMn: widget.order.zone.nameMn,
-            zoneNameEn: widget.order.zone.nameEn,
-          ),
+        for (final item in widget.order.items)
+          for (var i = 0; i < item.qty; i++)
+            KioskTicket(
+              code: '$ref-${item.zone.nameEn}-${i + 1}',
+              zoneNameMn: item.zone.nameMn,
+              zoneNameEn: item.zone.nameEn,
+            ),
       ],
     );
   }
@@ -394,13 +397,16 @@ class _PaymentScreenState extends State<PaymentScreen> {
           const SizedBox(height: 14),
           Text(order.event.title, style: KioskText.h1),
           const SizedBox(height: 24),
-          _line(s.when, s.eventWhen(order.event)),
-          order.event.isRink
-              ? _line(s.skatesLabel, s.sizeLabel(order.zone.nameMn))
-              : _line(s.zone, order.zone.name(lang)),
-          if (order.buyerPhone != null) _line(s.phoneLabel, order.buyerPhone!),
-          _line(s.quantityLabel, '${order.quantity}'),
-          _line(s.unitPrice, formatMnt(order.zone.price)),
+          if (order.event.isRink) ...[
+            // One row per size and hours: "Размер 38 · 3 цаг × 2   60,000₮".
+            for (final i in order.items) _priceLine(s.rinkItemLabel(i), formatMnt(i.total)),
+            if (order.buyerPhone != null) _line(s.phoneLabel, order.buyerPhone!),
+          ] else ...[
+            _line(s.when, s.eventWhen(order.event)),
+            _line(s.zone, order.zone.name(lang)),
+            _line(s.quantityLabel, '${order.quantity}'),
+            _line(s.unitPrice, formatMnt(order.zone.price)),
+          ],
           const SizedBox(height: 8),
           const Divider(height: 1),
           const SizedBox(height: 20),
@@ -419,6 +425,19 @@ class _PaymentScreenState extends State<PaymentScreen> {
             const SizedBox(height: 24),
             _holdBanner(s),
           ],
+        ],
+      ),
+    );
+  }
+
+  /// A cart line: what was bought on the left, its price on the right.
+  Widget _priceLine(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Row(
+        children: [
+          Expanded(child: Text(label, style: KioskText.title.copyWith(fontWeight: FontWeight.w500))),
+          Text(value, style: KioskText.title.copyWith(fontWeight: FontWeight.w600)),
         ],
       ),
     );
