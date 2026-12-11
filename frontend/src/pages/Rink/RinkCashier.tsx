@@ -484,6 +484,16 @@ function Slip({ sale, venue }: { sale: RinkCashierSale; venue: string }) {
           <hr className="border-0 border-t border-dashed border-zinc-400 my-3" />
         </>
       ) : null}
+      {t?.code ? (
+        <>
+          {/* The same ticket QR the kiosk prints: the checker scans it to see the time left or return the skates. */}
+          <div className="flex justify-center my-2" data-testid="slip-qr">
+            <QRCodeSVG value={t.code} size={170} level="M" />
+          </div>
+          <div className="text-center text-[12.5px] mb-2">Тасалбарын QR: гутлаа буцааж өгөхдөө уншуулна.</div>
+          <hr className="border-0 border-t border-dashed border-zinc-400 my-3" />
+        </>
+      ) : null}
       {row("Гутлын размер", sale.size)}
       {row("Гулгах хугацаа", t ? hoursLabel(t.duration_minutes) : `${sale.hours} цаг`)}
       {t && row("Эхэлсэн", ubClock(t.started_at))}
