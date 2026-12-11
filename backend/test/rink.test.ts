@@ -1526,6 +1526,44 @@ describe("cashier", () => {
     assert.equal(row.size, "40");
   });
 
+  it("sells several pairs of one size in one sale: a ticket and number each, one total, one SMS", async () => {
+    const rink = await cashierRink();
+    const { lines, result: res } = await captureLogs(() =>
+      sell({ phone: "88334477", zone_id: zoneOf(rink, "38"), hours: 3, qty: 3, method: "cash" }),
+    );
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    const sale = res.json.data as Sale & { qty: number; tickets: NonNullable<Sale["ticket"]>[] };
+    assert.equal(sale.qty, 3);
+    assert.equal(sale.amount, 3 * 22500);
+    assert.equal(sale.tickets.length, 3);
+    assert.equal(sale.ticket!.code, sale.tickets[0].code);
+    const nums = sale.tickets.map((t) => Number(t.number));
+    assert.deepEqual(nums, [nums[0], nums[0] + 1, nums[0] + 2], "consecutive numbers");
+    assert.ok(sale.tickets.every((t) => t.status === "active" && t.duration_minutes === 180));
+    assert.equal(await zoneSold(zoneOf(rink, "38")), 3);
+    const sms = lines.filter((l) => l.startsWith("[sms:dev]") && l.includes("to=88334477"));
+    assert.equal(sms.length, 1, lines.join("\n"));
+    assert.ok(sms[0].includes(`дугаар ${sale.tickets.map((t) => t.number).join(", ")}.`), sms[0]);
+
+    // One reminder for the group, not one per pair.
+    await env.sql.query(
+      `UPDATE public.venue_tickets SET ends_at = now() + interval '8 minutes 30 seconds' WHERE order_id = $1`,
+      [sale.order_id],
+    );
+    const { lines: rl } = await captureLogs(() => rinkLib.sendRinkReminders());
+    assert.equal(rl.filter((l) => l.startsWith("[sms:dev]") && l.includes("to=88334477")).length, 1, rl.join("\n"));
+    const { rows: reminded } = await env.sql.query<{ n: string }>(
+      `SELECT count(*) AS n FROM public.venue_tickets WHERE order_id = $1 AND reminded_at IS NOT NULL`,
+      [sale.order_id],
+    );
+    assert.equal(Number(reminded[0].n), 3);
+
+    // More than the shelf holds, or more than 10: refused, nothing taken.
+    assert.equal((await sell({ phone: "88334478", zone_id: zoneOf(rink, "40"), hours: 2, qty: 2, method: "cash" })).status, 409);
+    assert.equal((await sell({ phone: "88334478", zone_id: zoneOf(rink, "38"), hours: 2, qty: 11, method: "cash" })).status, 400);
+    assert.equal(await zoneSold(zoneOf(rink, "40")), 0);
+  });
+
   it("sells by card the same way, with no terminal link", async () => {
     const rink = await cashierRink();
     const res = await sell({ phone: "88334456", zone_id: zoneOf(rink, "38"), hours: 2, method: "card" });

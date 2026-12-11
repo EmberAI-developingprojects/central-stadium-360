@@ -221,9 +221,16 @@ export async function activateRinkOrder(orderId: string): Promise<Map<string, St
     return started;
   });
   // Outside the transaction: a slow SMS gateway must not hold the rows.
+  // Several pairs on one phone: one SMS with every number.
+  const byPhone = new Map<string, { phone: string; day_nos: number[]; ends_at: string }>();
   for (const s of sms) {
+    const g = byPhone.get(s.phone);
+    if (g) g.day_nos.push(s.day_no);
+    else byPhone.set(s.phone, { phone: s.phone, day_nos: [s.day_no], ends_at: s.ends_at });
+  }
+  for (const s of byPhone.values()) {
     try {
-      const res = await sendSms({ phone: s.phone, text: saleText(s.day_no, s.ends_at) });
+      const res = await sendSms({ phone: s.phone, text: saleText(s.day_nos, s.ends_at) });
       if (!res.ok) throw new Error(res.note ?? "sms_not_ok");
     } catch (err) {
       console.error("rink_sale_sms_failed", orderId, String(err).slice(0, 200));
@@ -233,8 +240,9 @@ export async function activateRinkOrder(orderId: string): Promise<Map<string, St
 }
 
 /** The SMS a cashier sale sends: the number to look for, and when the time is up. */
-export function saleText(dayNo: number, endsAt: string | Date): string {
-  return `Төв цэнгэлдэх: Мөсөн гулгуур. Таны дугаар ${dayNumberLabel(dayNo)}. Цаг тань ${ubClock(endsAt)}-д дуусна. LED дэлгэцээс дугаараараа хараарай.`;
+export function saleText(dayNo: number | number[], endsAt: string | Date): string {
+  const nos = (Array.isArray(dayNo) ? dayNo : [dayNo]).map((n) => dayNumberLabel(n));
+  return `Төв цэнгэлдэх: Мөсөн гулгуур. Таны дугаар ${nos.join(", ")}. Цаг тань ${ubClock(endsAt)}-д дуусна. LED дэлгэцээс дугаараараа хараарай.`;
 }
 
 function toView(r: TicketRow): RinkTicketView {
@@ -749,9 +757,17 @@ export async function sendRinkReminders(): Promise<{ sent: number; failed: numbe
     RETURNING t.id, o.buyer_phone, t.ends_at, e.rink_overtime_per_minute AS per_minute, now() AS db_now`,
     [RINK_REMIND_BEFORE_MINUTES],
   );
+  // Pairs bought together end together: one reminder per phone and end time.
+  const groups = new Map<string, { first: (typeof rows)[number]; ids: string[] }>();
+  for (const r of rows) {
+    const key = `${r.buyer_phone}|${Math.floor(new Date(r.ends_at).getTime() / 60_000)}`;
+    const g = groups.get(key);
+    if (g) g.ids.push(r.id);
+    else groups.set(key, { first: r, ids: [r.id] });
+  }
   let sent = 0;
   let failed = 0;
-  for (const r of rows) {
+  for (const { first: r, ids } of groups.values()) {
     try {
       const res = await sendSms({
         phone: r.buyer_phone,
@@ -762,7 +778,7 @@ export async function sendRinkReminders(): Promise<{ sent: number; failed: numbe
     } catch (err) {
       failed++;
       console.error("rink_reminder_failed", r.id, String(err).slice(0, 200));
-      await d.query(`UPDATE public.venue_tickets SET reminded_at = NULL WHERE id = $1`, [r.id]);
+      await d.query(`UPDATE public.venue_tickets SET reminded_at = NULL WHERE id = ANY($1::uuid[])`, [ids]);
     }
   }
   return { sent, failed };

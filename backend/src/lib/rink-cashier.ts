@@ -24,6 +24,8 @@ import {
 /** The cashier sells 2 hours at the least. */
 export const RINK_CASHIER_MIN_HOURS = 2;
 export const RINK_CASHIER_MAX_HOURS = 8;
+/** Most pairs one Касс sale can take (a family or a group). */
+export const RINK_CASHIER_MAX_QTY = 10;
 
 const NO_DB = { ok: false as const, error: "supabase_not_configured", status: 503 };
 
@@ -87,7 +89,7 @@ type SaleRow = {
   total: number;
   paid_at: string | null;
   buyer_phone: string | null;
-  items: { zone_name_mn: string; hours?: number }[];
+  items: { zone_name_mn: string; hours?: number; qty?: number }[];
   channel: string;
 };
 
@@ -106,16 +108,16 @@ async function saleView(
   row: SaleRow,
   qr: { qr_text?: string; urls?: QPayInvoiceLink[] } = {},
 ): Promise<RinkCashierSale> {
-  let ticket: RinkTicketView | null = null;
+  const tickets: RinkTicketView[] = [];
   if (row.status === "paid") {
     const d = getDb()!;
     const { rows } = await d.query<{ code: string }>(
-      `SELECT code FROM public.venue_tickets WHERE order_id = $1 ORDER BY day_no NULLS LAST LIMIT 1`,
+      `SELECT code FROM public.venue_tickets WHERE order_id = $1 AND status <> 'void' ORDER BY day_no NULLS LAST, code`,
       [row.id],
     );
-    if (rows[0]) {
-      const t = await getRinkTicket(rows[0].code);
-      if (t.ok) ticket = t.data;
+    for (const r of rows) {
+      const t = await getRinkTicket(r.code);
+      if (t.ok) tickets.push(t.data);
     }
   }
   const item = row.items?.[0];
@@ -126,15 +128,17 @@ async function saleView(
     amount: row.total,
     size: item?.zone_name_mn ?? "",
     hours: item?.hours ?? 1,
+    qty: item?.qty ?? 1,
     qr_text: row.status === "pending" ? qr.qr_text ?? null : null,
     urls: row.status === "pending" ? qr.urls ?? [] : [],
     paid_at: row.paid_at ? new Date(row.paid_at).toISOString() : null,
-    ticket,
+    ticket: tickets[0] ?? null,
+    tickets,
     phone_masked: maskPhone(row.buyer_phone),
   };
 }
 
-/** One pair for one skater. Card and cash are paid at once; QPay waits for the QR. */
+/** One or more pairs of one size and time, under one phone. Card and cash are paid at once; QPay waits for the QR. */
 export async function createCashierSale(
   input: RinkCashierSaleInput,
   staffId: string,
@@ -145,7 +149,7 @@ export async function createCashierSale(
   const created = await createKioskOrder(
     {
       event_id: rink.id,
-      items: [{ zone_id: input.zone_id, qty: 1 }],
+      items: [{ zone_id: input.zone_id, qty: input.qty ?? 1 }],
       method: input.method,
       buyer_phone: input.phone,
     },

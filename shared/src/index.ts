@@ -846,6 +846,8 @@ export interface RinkCashierSaleInput {
   phone: string;
   zone_id: string;
   hours: number;
+  /** Pairs of this size and time in one sale (1 when left out). */
+  qty?: number;
   method: PaymentMethod;
 }
 
@@ -861,8 +863,12 @@ export interface RinkCashierSale {
   qr_text: string | null;
   urls: QPayInvoiceLink[];
   paid_at: string | null;
-  /** Once paid: the skater's ticket, its number and end time. */
+  /** Pairs sold together, all of one size and time. */
+  qty: number;
+  /** Once paid: the first skater's ticket, its number and end time. */
   ticket: RinkTicketView | null;
+  /** Once paid: every ticket of the sale, by number. */
+  tickets: RinkTicketView[];
   phone_masked: string | null;
 }
 

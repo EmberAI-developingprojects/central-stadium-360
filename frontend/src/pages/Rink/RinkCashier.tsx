@@ -65,6 +65,9 @@ function useServerNow(serverTime: string | null): number {
   return Date.now() + offset.current;
 }
 
+/** Most pairs one sale can take; the backend allows the same. */
+const MAX_QTY = 10;
+
 type Step =
   | { kind: "form" }
   | { kind: "confirm"; method: "card" | "cash" }
@@ -171,20 +174,23 @@ function SellPanel({
   const [phone, setPhone] = useState("");
   const [zoneId, setZoneId] = useState<string | null>(null);
   const [hours, setHours] = useState(info?.min_hours ?? 2);
+  const [qty, setQty] = useState(1);
   const [step, setStep] = useState<Step>({ kind: "form" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
 
   const size = info?.sizes.find((s) => s.zone_id === zoneId) ?? null;
-  const ready = isPhone(phone) && !!size && size.available > 0 && hours >= (info?.min_hours ?? 2);
+  const maxQty = Math.max(1, Math.min(MAX_QTY, size?.available ?? MAX_QTY));
+  const ready = isPhone(phone) && !!size && size.available >= qty && hours >= (info?.min_hours ?? 2);
   // A size's price is for the rink's set time (e.g. 120 minutes); hours pro rata.
-  const amount = size ? rinkHoursPrice(size.price, hours, info?.rink?.duration_minutes) : 0;
+  const amount = size ? rinkHoursPrice(size.price, hours, info?.rink?.duration_minutes) * qty : 0;
 
   const reset = () => {
     setPhone("");
     setZoneId(null);
     setHours(info?.min_hours ?? 2);
+    setQty(1);
     setError("");
     setStep({ kind: "form" });
   };
@@ -194,7 +200,7 @@ function SellPanel({
     busyRef.current = true;
     setBusy(true);
     setError("");
-    const res = await api.scanner.sell({ phone, zone_id: size.zone_id, hours, method });
+    const res = await api.scanner.sell({ phone, zone_id: size.zone_id, hours, qty, method });
     busyRef.current = false;
     setBusy(false);
     void reloadInfo();
@@ -278,7 +284,7 @@ function SellPanel({
     return (
       <section className="rounded-2xl bg-white text-zinc-950 p-5 flex flex-col items-center gap-3">
         <div className="text-[15px] font-semibold text-zinc-600">
-          Размер {step.sale.size} · {step.sale.hours} цаг · {mnt(step.sale.amount)}
+          Размер {step.sale.size} · {step.sale.hours} цаг{step.sale.qty > 1 ? ` · ${step.sale.qty} тасалбар` : ""} · {mnt(step.sale.amount)}
         </div>
         {step.sale.qr_text ? (
           <div className="bg-white p-3 rounded-xl border border-solid border-zinc-200">
@@ -359,6 +365,7 @@ function SellPanel({
                   aria-label={`Размер ${s.size}, ${mnt(s.price)} / ${perLabel}, ${out ? "дууссан" : `${s.available} үлдсэн`}`}
                   onClick={() => {
                     setZoneId(s.zone_id);
+                    setQty((q) => Math.min(q, Math.max(1, Math.min(MAX_QTY, s.available))));
                     setError("");
                   }}
                   className={`rounded-xl border-2 border-solid px-2 py-3 cursor-pointer font-[inherit] flex flex-col items-center gap-0.5 disabled:cursor-not-allowed disabled:opacity-35 ${
@@ -396,6 +403,42 @@ function SellPanel({
         </div>
       </fieldset>
 
+      <div className="flex flex-col gap-2">
+        <span id="qty-label" className="text-[14px] font-semibold text-zinc-700">Тасалбарын тоо</span>
+        <div className="flex items-center gap-3" role="group" aria-labelledby="qty-label">
+          <button
+            type="button"
+            aria-label="Нэгээр хасах"
+            disabled={qty <= 1}
+            onClick={() => setQty((q) => Math.max(1, q - 1))}
+            className="w-14 h-14 rounded-xl border-2 border-solid border-zinc-300 bg-white text-[26px] font-bold cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed font-[inherit]"
+          >
+            −
+          </button>
+          <span className="min-w-[3ch] text-center text-[30px] font-extrabold tabular-nums" aria-live="polite" data-testid="qty">
+            {qty}
+          </span>
+          <button
+            type="button"
+            aria-label="Нэгээр нэмэх"
+            disabled={qty >= maxQty}
+            onClick={() => setQty((q) => Math.min(maxQty, q + 1))}
+            className="w-14 h-14 rounded-xl border-2 border-solid border-zinc-300 bg-white text-[26px] font-bold cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed font-[inherit]"
+          >
+            +
+          </button>
+          {size && (
+            <span className="text-[14px] text-zinc-600">
+              {qty > 1 ? `${qty} × ${mnt(amount / qty)} = ` : ""}
+              <strong className="text-zinc-950">{mnt(amount)}</strong>
+            </span>
+          )}
+        </div>
+        {size && qty >= maxQty && size.available < MAX_QTY && (
+          <span className="text-[13px] text-zinc-500">Размер {size.size}: {size.available} л үлдсэн.</span>
+        )}
+      </div>
+
       {error && (
         <div role="alert" className="rounded-2xl bg-red-500 text-white p-4 text-[15px] font-medium">
           {error}
@@ -406,6 +449,7 @@ function SellPanel({
         <section className="rounded-2xl bg-white text-zinc-950 p-5 flex flex-col gap-3">
           <p className="m-0 text-center text-[16px]">
             <strong className="text-[26px] block mb-1">{mnt(amount)}</strong>
+            {qty > 1 && <span className="block text-[14px] text-zinc-600 mb-1">{qty} тасалбар</span>}
             {step.method === "card" ? "POS-оор төлсөн үү?" : "бэлнээр хүлээн авсан уу?"}
           </p>
           <button
@@ -460,6 +504,8 @@ function PayButton({ label, disabled, onClick, busy }: { label: string; disabled
 /** On-screen copy of the kiosk's printed rink slip; the customer photographs it. */
 function Slip({ sale, venue }: { sale: RinkCashierSale; venue: string }) {
   const t = sale.ticket;
+  const all = sale.tickets?.length ? sale.tickets : t ? [t] : [];
+  const many = all.length > 1;
   const row = (k: string, v: string) => (
     <div className="flex justify-between gap-4 text-[15px] py-1">
       <span className="text-zinc-600">{k}</span>
@@ -474,31 +520,41 @@ function Slip({ sale, venue }: { sale: RinkCashierSale; venue: string }) {
       <div className="text-center text-[18px] font-extrabold">{venue}</div>
       <div className="text-center text-[13px] mt-1">МӨСӨН ГУЛГУУРЫН ТАСАЛБАР</div>
       <hr className="border-0 border-t border-dashed border-zinc-400 my-3" />
-      {t?.number ? (
-        <>
-          <div className="text-center text-[14px] font-bold">ТАНЫ ДУГААР</div>
-          <div className="text-center text-[88px] leading-none font-black tabular-nums my-1" data-testid="slip-number">
-            {t.number}
-          </div>
-          <div className="text-center text-[13px]">LED дэлгэцээс энэ дугаараар цагаа харна.</div>
-          <hr className="border-0 border-t border-dashed border-zinc-400 my-3" />
-        </>
-      ) : null}
-      {t?.code ? (
-        <>
+      {all.map((tk, i) => (
+        <div key={tk.code}>
+          {tk.number ? (
+            <>
+              <div className="text-center text-[14px] font-bold">
+                {many ? `ТАСАЛБАР ${i + 1}/${all.length} · ДУГААР` : "ТАНЫ ДУГААР"}
+              </div>
+              <div className="text-center text-[88px] leading-none font-black tabular-nums my-1" data-testid="slip-number">
+                {tk.number}
+              </div>
+              {!many && <div className="text-center text-[13px]">LED дэлгэцээс энэ дугаараар цагаа харна.</div>}
+            </>
+          ) : null}
           {/* The same ticket QR the kiosk prints: the checker scans it to see the time left or return the skates. */}
           <div className="flex justify-center my-2" data-testid="slip-qr">
-            <QRCodeSVG value={t.code} size={170} level="M" />
+            <QRCodeSVG value={tk.code} size={170} level="M" />
           </div>
-          <div className="text-center text-[12.5px] mb-2">Тасалбарын QR: гутлаа буцааж өгөхдөө уншуулна.</div>
+          {!many && <div className="text-center text-[12.5px] mb-2">Тасалбарын QR: гутлаа буцааж өгөхдөө уншуулна.</div>}
+          <hr className="border-0 border-t border-dashed border-zinc-400 my-3" />
+        </div>
+      ))}
+      {many && (
+        <>
+          <div className="text-center text-[12.5px] mb-2">
+            LED дэлгэцээс дугаараараа цагаа харна. Гутал бүрийг өөрийн QR-аар буцааж өгнө.
+          </div>
           <hr className="border-0 border-t border-dashed border-zinc-400 my-3" />
         </>
-      ) : null}
+      )}
       {row("Гутлын размер", sale.size)}
       {row("Гулгах хугацаа", t ? hoursLabel(t.duration_minutes) : `${sale.hours} цаг`)}
       {t && row("Эхэлсэн", ubClock(t.started_at))}
       {t && row("Дуусах цаг", ubClock(t.ends_at))}
-      {row("Үнэ", mnt(sale.amount))}
+      {many && row("Тасалбарын тоо", String(all.length))}
+      {row(many ? "Нийт үнэ" : "Үнэ", mnt(sale.amount))}
       {row("Төлбөр", METHOD_LABEL[sale.method])}
       {row("Худалдан авсан", ubDateTime(sale.paid_at))}
       <div className="text-center text-[12.5px] mt-3 leading-snug">
