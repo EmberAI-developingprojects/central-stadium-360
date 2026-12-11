@@ -77,7 +77,84 @@ function ticketsSheet(rows: AdminRinkExportRow[]): XlsxSheet {
   };
 }
 
+/**
+ * Money a staff member took in one day: their Касс sales (by how they were
+ * paid) and the overtime they collected at the Касс. Kiosk sales have no staff,
+ * and overtime paid by QPay is taken by QPay, so neither belongs to anyone.
+ */
+type Takings = { name: string; tickets: number; sales: number; overtime: number; by: Record<RinkPayKind, number> };
+
+function staffTakings(rows: AdminRinkExportRow[]): Map<string, Map<string, Takings>> {
+  const days = new Map<string, Map<string, Takings>>();
+  const get = (day: string, name: string): Takings => {
+    let d = days.get(day);
+    if (!d) days.set(day, (d = new Map()));
+    let t = d.get(name);
+    if (!t) d.set(name, (t = { name, tickets: 0, sales: 0, overtime: 0, by: { qpay: 0, card: 0, pos: 0, cash: 0 } }));
+    return t;
+  };
+  for (const r of rows) {
+    if (r.channel === "cashier" && r.sold_by_name) {
+      const t = get(r.sale_day, r.sold_by_name);
+      t.tickets += 1;
+      t.sales += r.price;
+      t.by[r.payment_method] += r.price;
+    }
+    const ot = overtimePaid(r);
+    if (ot && r.overtime_paid_via && r.settled_by_name) {
+      const t = get(r.sale_day, r.settled_by_name);
+      t.overtime += ot;
+      t.by[r.overtime_paid_via] += ot;
+    }
+  }
+  return days;
+}
+
+const mntText = (n: number) => `${n.toLocaleString("en-US")}₮`;
+const byName = (a: Takings, b: Takings) => a.name.localeCompare(b.name, "mn");
+
+/** One line per day and staff member: what they sold and collected, by payment. */
+function staffSheet(rows: AdminRinkExportRow[]): XlsxSheet {
+  const days = staffTakings(rows);
+  const out: XlsxCell[][] = [];
+  const all = { tickets: 0, sales: 0, overtime: 0, by: { qpay: 0, card: 0, pos: 0, cash: 0 } as Record<RinkPayKind, number> };
+  for (const [day, people] of [...days.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    for (const t of [...people.values()].sort(byName)) {
+      out.push([ymd(day), t.name, t.tickets, t.sales, t.overtime, t.sales + t.overtime, t.by.qpay, t.by.pos, t.by.cash]);
+      all.tickets += t.tickets;
+      all.sales += t.sales;
+      all.overtime += t.overtime;
+      for (const k of ["qpay", "pos", "cash"] as const) all.by[k] += t.by[k];
+    }
+  }
+  return {
+    name: "Кассын ажилтан",
+    filter: true,
+    columns: [
+      { header: "Огноо", kind: "date", width: 11 },
+      { header: "Ажилтан", kind: "text", width: 22 },
+      { header: "Зарсан тасалбар", kind: "int", width: 10 },
+      { header: "Тасалбарын орлого ₮", kind: "int", width: 13 },
+      { header: "Хэтэрсэн төлбөр ₮", kind: "int", width: 13 },
+      { header: "Нийт ₮", kind: "int", width: 13 },
+      { header: "QPay ₮", kind: "int", width: 12 },
+      { header: "POS ₮", kind: "int", width: 12 },
+      { header: "Бэлэн ₮", kind: "int", width: 12 },
+    ],
+    rows: out,
+    footer: out.length
+      ? ["Нийт", null, all.tickets, all.sales, all.overtime, all.sales + all.overtime, all.by.qpay, all.by.pos, all.by.cash]
+      : undefined,
+  };
+}
+
 function summarySheet(rows: AdminRinkExportRow[]): XlsxSheet {
+  const staff = staffTakings(rows);
+  // "Бат 45,000₮, Дорж 30,000₮": who worked the Касс that day and what they took.
+  const staffOf = (day: string): string | null => {
+    const people = [...(staff.get(day)?.values() ?? [])].sort(byName);
+    return people.length ? people.map((t) => `${t.name} ${mntText(t.sales + t.overtime)}`).join(", ") : null;
+  };
   type Day = { count: number; kiosk: number; cashier: number; tickets: number; overtime: number; by: Record<RinkPayKind, number> };
   const days = new Map<string, Day>();
   for (const r of rows) {
@@ -131,9 +208,10 @@ function summarySheet(rows: AdminRinkExportRow[]): XlsxSheet {
       { header: "Карт (киоск) ₮", kind: "int", width: 12 },
       { header: "POS ₮", kind: "int", width: 12 },
       { header: "Бэлэн ₮", kind: "int", width: 12 },
+      { header: "Кассын ажилтан (авсан дүн)", kind: "text", width: 40 },
     ],
-    rows: [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, d]) => [ymd(day), ...line(d)]),
-    footer: ["Нийт", ...line(all)],
+    rows: [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, d]) => [ymd(day), ...line(d), staffOf(day)]),
+    footer: ["Нийт", ...line(all), null],
   };
 }
 
@@ -145,5 +223,5 @@ export function rinkExportFilename(from: string, to: string): string {
 }
 
 export function buildRinkWorkbook(data: AdminRinkExport): Uint8Array {
-  return buildXlsx([summarySheet(data.rows), ticketsSheet(data.rows)]);
+  return buildXlsx([summarySheet(data.rows), staffSheet(data.rows), ticketsSheet(data.rows)]);
 }
