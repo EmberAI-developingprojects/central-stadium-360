@@ -400,13 +400,21 @@ function PayFilterBar({
   );
 }
 
-function PayBadge({ method }: { method: AdminRinkSession["payment_method"] }) {
+function PayBadge({ method, cash = 0 }: { method: AdminRinkSession["payment_method"]; cash?: number }) {
   if (!method) return <span className="text-zinc-400">—</span>;
   return (
-    <span
-      className={`${ADMIN_BADGE_CLS} ${method === "qpay" ? "!bg-blue-50 !text-[#1A26A0]" : method === "cash" ? "!bg-emerald-50 !text-emerald-800" : method === "pos" ? "!bg-amber-50 !text-amber-800" : "!bg-zinc-100 !text-zinc-700"}`}
-    >
-      {PAY_LABEL[method]}
+    <span className="inline-flex flex-wrap gap-1">
+      <span
+        className={`${ADMIN_BADGE_CLS} ${method === "qpay" ? "!bg-blue-50 !text-[#1A26A0]" : method === "cash" ? "!bg-emerald-50 !text-emerald-800" : method === "pos" ? "!bg-amber-50 !text-amber-800" : "!bg-zinc-100 !text-zinc-700"}`}
+      >
+        {PAY_LABEL[method]}
+      </span>
+      {/* Mixed payment: part was taken in cash. */}
+      {cash > 0 && (
+        <span className={`${ADMIN_BADGE_CLS} !bg-emerald-50 !text-emerald-800`} title={`Үүнээс бэлнээр ${mnt(cash)}`}>
+          + Бэлэн {mnt(cash)}
+        </span>
+      )}
     </span>
   );
 }
@@ -514,7 +522,7 @@ function SessionTable({
                         {s.phone ?? "—"}
                       </span>
                       <span className="hidden max-[640px]:block mt-1">
-                        <PayBadge method={s.payment_method} />
+                        <PayBadge method={s.payment_method} cash={s.cash_amount} />
                       </span>
                       <span className="hidden max-[640px]:block mt-1 text-[12.5px] text-zinc-600">
                         {kind === "waiting"
@@ -530,7 +538,7 @@ function SessionTable({
                     </td>
                     <td>{s.size}</td>
                     <td className="max-[640px]:hidden">
-                      <PayBadge method={s.payment_method} />
+                      <PayBadge method={s.payment_method} cash={s.cash_amount} />
                     </td>
                     <td className="max-[640px]:hidden">
                       {/* Time starts at purchase: no staff name means the kiosk sold it. */}

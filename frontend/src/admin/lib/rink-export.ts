@@ -23,6 +23,12 @@ function ymd(day: string): Date {
   return new Date(`${day}T00:00:00Z`);
 }
 
+/** "POS + Бэлэн" for a mixed payment, else the one method. */
+function payLabel(r: AdminRinkExportRow): string {
+  const m = PAY[r.payment_method] ?? r.payment_method;
+  return r.cash_part > 0 ? `${m} + Бэлэн` : m;
+}
+
 /** Overtime money actually taken (an unpaid overdue ticket owes, but has not paid). */
 function overtimePaid(r: AdminRinkExportRow): number {
   return r.overtime_paid_via ? r.overtime_amount ?? 0 : 0;
@@ -41,7 +47,8 @@ function ticketsSheet(rows: AdminRinkExportRow[]): XlsxSheet {
       { header: "Размер", kind: "text", width: 8 },
       { header: "Хугацаа (цаг)", kind: "decimal", width: 9 },
       { header: "Үнэ ₮", kind: "int", width: 10 },
-      { header: "Төлбөр", kind: "text", width: 8 },
+      { header: "Төлбөр", kind: "text", width: 12 },
+      { header: "Үүнээс бэлэн ₮", kind: "int", width: 10 },
       { header: "Зарсан ажилтан", kind: "text", width: 18 },
       { header: "Төлөв", kind: "text", width: 16 },
       { header: "Эхэлсэн", kind: "datetime", width: 16 },
@@ -60,7 +67,8 @@ function ticketsSheet(rows: AdminRinkExportRow[]): XlsxSheet {
       r.size,
       r.hours,
       r.price,
-      PAY[r.payment_method] ?? r.payment_method,
+      payLabel(r),
+      r.cash_part || null,
       r.sold_by_name,
       STATUS[r.status] ?? r.status,
       ubTime(r.started_at),
@@ -72,7 +80,7 @@ function ticketsSheet(rows: AdminRinkExportRow[]): XlsxSheet {
       r.settled_by_name,
     ]),
     footer: rows.length
-      ? ["Нийт", `${rows.length} тасалбар`, null, null, null, null, sum((r) => r.price), null, null, null, null, null, null, null, sum(overtimePaid), "төлсөн дүн"]
+      ? ["Нийт", `${rows.length} тасалбар`, null, null, null, null, sum((r) => r.price), null, sum((r) => r.cash_part) || null, null, null, null, null, null, null, sum(overtimePaid), "төлсөн дүн"]
       : undefined,
   };
 }
@@ -98,7 +106,9 @@ function staffTakings(rows: AdminRinkExportRow[]): Map<string, Map<string, Takin
       const t = get(r.sale_day, r.sold_by_name);
       t.tickets += 1;
       t.sales += r.price;
-      t.by[r.payment_method] += r.price;
+      // Mixed payment: the cash part is cash, the rest the sale's method.
+      t.by[r.payment_method] += r.price - r.cash_part;
+      t.by.cash += r.cash_part;
     }
     const ot = overtimePaid(r);
     if (ot && r.overtime_paid_via && r.settled_by_name) {
@@ -166,7 +176,8 @@ function summarySheet(rows: AdminRinkExportRow[]): XlsxSheet {
     d.count += 1;
     d[r.channel] += 1;
     d.tickets += r.price;
-    d.by[r.payment_method] = (d.by[r.payment_method] ?? 0) + r.price;
+    d.by[r.payment_method] = (d.by[r.payment_method] ?? 0) + r.price - r.cash_part;
+    d.by.cash += r.cash_part;
     const ot = overtimePaid(r);
     d.overtime += ot;
     if (ot && r.overtime_paid_via) d.by[r.overtime_paid_via] = (d.by[r.overtime_paid_via] ?? 0) + ot;

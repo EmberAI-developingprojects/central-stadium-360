@@ -402,6 +402,8 @@ export interface DbVenueOrder {
   items: VenueOrderItem[];
   total: number;
   payment_method: PaymentMethod | null;
+  /** Rink Касс mixed payment: taken in cash on top of payment_method (POS or QPay). */
+  cash_amount?: number;
   qpay_invoice_id: string | null;
   qpay_payment_id?: string | null;
   paid_at: string | null;
@@ -761,6 +763,8 @@ export interface AdminRinkSession extends RinkTicketView {
   phone: string | null;
   /** How the ticket was paid for: kiosk QPay or card; Касс QPay, POS or cash. */
   payment_method: RinkPayKind | null;
+  /** Mixed payment: the sale's cash part (0 otherwise); payment_method took the rest. */
+  cash_amount: number;
   paid_at: string | null;
   started_by_name: string | null;
   ended_by_name: string | null;
@@ -803,6 +807,8 @@ export interface AdminRinkExportRow {
   hours: number | null;
   price: number;
   payment_method: RinkPayKind;
+  /** Mixed payment: this ticket's share of the cash part (0 otherwise); the rest by payment_method. */
+  cash_part: number;
   sold_by_name: string | null;
   status: VenueTicketStatus;
   started_at: string | null;
@@ -849,6 +855,11 @@ export interface RinkCashierSaleInput {
   /** Pairs of this size and time in one sale (1 when left out). */
   qty?: number;
   method: PaymentMethod;
+  /**
+   * Mixed payment: this much taken in cash, the rest by `method` (card = POS,
+   * or QPay, billed for the rest only). 0 < cash_amount < total.
+   */
+  cash_amount?: number;
 }
 
 /** One cashier sale, as the Касс page follows it from QR to the printed-style slip. */
@@ -856,7 +867,10 @@ export interface RinkCashierSale {
   order_id: string;
   status: TicketStatus;
   method: PaymentMethod;
+  /** The whole price. */
   amount: number;
+  /** Mixed payment: the part taken in cash (0 otherwise); `method` took the rest. */
+  cash_amount: number;
   size: string;
   hours: number;
   /** QPay only, while waiting. */

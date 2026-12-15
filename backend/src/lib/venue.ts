@@ -77,6 +77,8 @@ export interface SaleOptions {
   soldBy?: string | null;
   /** Rink only: hours bought; the size's price is per hour. */
   hours?: number;
+  /** Касс mixed payment: taken in cash; the rest by card (POS) or QPay. */
+  cashAmount?: number;
 }
 
 export async function createKioskOrder(
@@ -173,6 +175,14 @@ export async function createKioskOrder(
     };
   });
   const total = orderItems.reduce((s, it) => s + it.qty * it.unit_price, 0);
+  const cashAmount = opts.cashAmount ?? 0;
+  if (
+    cashAmount !== 0 &&
+    (opts.channel !== "cashier" || input.method === "cash" || !Number.isInteger(cashAmount) || cashAmount < 1 || cashAmount >= total)
+  ) {
+    await releaseItems(reserved);
+    return { ok: false, error: "invalid_cash_amount", status: 400 };
+  }
 
   const orderId = randomUUID();
   const { error: insErr } = await admin.from("venue_orders").insert({
@@ -183,6 +193,7 @@ export async function createKioskOrder(
     items: orderItems,
     total,
     payment_method: input.method,
+    cash_amount: cashAmount,
     buyer_phone: buyerPhone,
     kiosk_id: input.kiosk_id ?? null,
     ebarimt_customer_tin: input.customer_tin?.trim() || null,
@@ -217,9 +228,10 @@ export async function createKioskOrder(
       senderInvoiceNo: orderId,
       receiverCode: cashier ? "RINK" : input.kiosk_id ?? "KIOSK",
       branchCode: cashier ? "RINK" : input.kiosk_id ?? "KIOSK",
-      amountMnt: total,
+      // Mixed payment: QPay is billed only for what cash did not cover.
+      amountMnt: total - cashAmount,
       description: cashier || rinkHours
-        ? `${orderItems.map(rinkLabel).join("; ")}, Төв цэнгэлдэх хүрээлэн`.slice(0, 250)
+        ? `${orderItems.map(rinkLabel).join("; ")}${cashAmount ? `, бэлнээс үлдсэн` : ""}, Төв цэнгэлдэх хүрээлэн`.slice(0, 250)
         : [
         event.title,
         orderItems.map((it) => `${it.zone_name_mn} x${it.qty}`).join(", "),
@@ -227,7 +239,9 @@ export async function createKioskOrder(
       ]
         .join(" — ")
         .slice(0, 250),
-      lines: orderItems.map((it) => ({
+      lines: cashAmount
+        ? [{ description: `${orderItems.map(rinkLabel).join("; ")}, бэлнээс үлдсэн`.slice(0, 250), qty: 1, unitPrice: total - cashAmount }]
+        : orderItems.map((it) => ({
         description: cashier || rinkHours ? rinkLabel(it) : `${event.title} — ${it.zone_name_mn}`,
         qty: it.qty,
         unitPrice: it.unit_price,
@@ -289,7 +303,7 @@ export async function getKioskOrderStatus(
     } catch (_err) {
       return { ok: false, error: "qpay_check_failed", status: 502 };
     }
-    if (isPaid(check) && check.paid_amount >= order.total) {
+    if (isPaid(check) && check.paid_amount >= order.total - (order.cash_amount ?? 0)) {
       const settled = await settleOrder(order);
       await issueEbarimtForVenueOrder(order, check);
       return { ok: true, data: settled };
@@ -527,7 +541,7 @@ async function loadOrder(orderId: string): Promise<DbVenueOrder | null> {
   const { data } = await admin
     .from("venue_orders")
     .select(
-      "id,event_id,reference,status,items,total,payment_method,qpay_invoice_id,qpay_payment_id,paid_at,buyer_phone,ebarimt_id,ebarimt_ddtd,ebarimt_qr_data,ebarimt_lottery,ebarimt_date,ebarimt_vat,ebarimt_city_tax,kiosk_id,created_at",
+      "id,event_id,reference,status,items,total,payment_method,cash_amount,qpay_invoice_id,qpay_payment_id,paid_at,buyer_phone,ebarimt_id,ebarimt_ddtd,ebarimt_qr_data,ebarimt_lottery,ebarimt_date,ebarimt_vat,ebarimt_city_tax,kiosk_id,created_at",
     )
     .eq("id", orderId)
     .maybeSingle<DbVenueOrder>();

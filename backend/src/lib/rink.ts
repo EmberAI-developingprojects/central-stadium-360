@@ -47,6 +47,7 @@ type TicketRow = {
   day_no: number | null;
   payment_method: "qpay" | "card" | "cash" | null;
   pay_kind: RinkPayKind | null;
+  cash_amount: number;
   started_at: string | null;
   ends_at: string | null;
   ended_at: string | null;
@@ -83,7 +84,7 @@ const PAY_KIND_SQL = (o: string) =>
   `CASE WHEN ${o}.channel = 'cashier' AND ${o}.payment_method = 'card' THEN 'pos' ELSE ${o}.payment_method END`;
 
 const TICKET_SQL = `
-  SELECT t.id, t.code, t.status, t.zone_id, t.day_no, o.payment_method, ${PAY_KIND_SQL("o")} AS pay_kind, t.started_at, t.ends_at, t.ended_at,
+  SELECT t.id, t.code, t.status, t.zone_id, t.day_no, o.payment_method, ${PAY_KIND_SQL("o")} AS pay_kind, o.cash_amount, t.started_at, t.ends_at, t.ended_at,
          t.overtime_minutes, t.overtime_amount, t.overtime_paid_via, t.overtime_paid_at,
          t.overtime_invoice_id, t.overtime_qr_text,
          o.buyer_phone, o.paid_at,
@@ -1014,7 +1015,9 @@ export async function rinkLive(day?: string | null): Promise<VenueResult<AdminRi
     now: string;
   }>(
     `WITH o AS (
-       SELECT o.id, ${PAY_KIND_SQL("o")} AS payment_method, o.total
+       SELECT o.id, ${PAY_KIND_SQL("o")} AS payment_method,
+              -- Mixed payment: the cash part counts as cash, the rest as its method.
+              o.total - o.cash_amount AS total, o.cash_amount
          FROM public.venue_orders o
          JOIN public.events e ON e.id = o.event_id
         WHERE e.kind = 'rink' AND o.status = 'paid'
@@ -1030,7 +1033,8 @@ export async function rinkLive(day?: string | null): Promise<VenueResult<AdminRi
             (SELECT count(*) FROM t WHERE payment_method = 'pos')::int AS pos_count,
             (SELECT coalesce(sum(total), 0) FROM o WHERE payment_method = 'qpay')::int AS qpay_amount,
             (SELECT coalesce(sum(total), 0) FROM o WHERE payment_method = 'card')::int AS card_amount,
-            (SELECT coalesce(sum(total), 0) FROM o WHERE payment_method = 'cash')::int AS cash_amount,
+            ((SELECT coalesce(sum(total), 0) FROM o WHERE payment_method = 'cash')
+              + (SELECT coalesce(sum(cash_amount), 0) FROM o))::int AS cash_amount,
             (SELECT coalesce(sum(total), 0) FROM o WHERE payment_method = 'pos')::int AS pos_amount,
             now() AS now`,
     [theDay],
@@ -1039,6 +1043,7 @@ export async function rinkLive(day?: string | null): Promise<VenueResult<AdminRi
     ...toView(r),
     phone: r.buyer_phone,
     payment_method: r.pay_kind,
+    cash_amount: r.cash_amount ?? 0,
     paid_at: iso(r.paid_at),
     started_by_name: r.started_by_name,
     ended_by_name: r.ended_by_name,
@@ -1105,6 +1110,9 @@ export async function rinkExport(from: string, to: string): Promise<VenueResult<
     duration_minutes: number | null;
     price: number | null;
     payment_method: AdminRinkExportRow["payment_method"];
+    order_id: string;
+    order_total: number;
+    cash_amount: number;
     sold_by_name: string | null;
     status: VenueTicketStatus;
     started_at: Date | string | null;
@@ -1125,6 +1133,7 @@ export async function rinkExport(from: string, to: string): Promise<VenueResult<
               (o.total / greatest(1, (SELECT count(*) FROM public.venue_tickets x WHERE x.order_id = o.id)))::int
             ) AS price,
             ${PAY_KIND_SQL("o")} AS payment_method,
+            o.id AS order_id, o.total AS order_total, o.cash_amount,
             ${staffNameSql("us")} AS sold_by_name,
             t.status, t.started_at, t.ended_at,
             ${staffNameSql("ue")} AS ended_by_name,
@@ -1142,12 +1151,31 @@ export async function rinkExport(from: string, to: string): Promise<VenueResult<
       ORDER BY o.paid_at ASC, t.day_no ASC NULLS LAST, t.code ASC`,
     [from, to],
   );
+  // Mixed payment: share the order's cash part over its tickets by price,
+  // the last ticket taking what rounding leaves, so the parts add up exactly.
+  const cashPart = new Map<number, number>();
+  const byOrder = new Map<string, number[]>();
+  rows.forEach((r, i) => {
+    if (!(r.cash_amount > 0)) return;
+    const list = byOrder.get(r.order_id) ?? [];
+    list.push(i);
+    byOrder.set(r.order_id, list);
+  });
+  for (const idx of byOrder.values()) {
+    const { cash_amount: cash, order_total: total } = rows[idx[0]];
+    let left = cash;
+    idx.forEach((i, k) => {
+      const share = k === idx.length - 1 ? left : Math.round((cash * (rows[i].price ?? 0)) / Math.max(1, total));
+      cashPart.set(i, share);
+      left -= share;
+    });
+  }
   return {
     ok: true,
     data: {
       from,
       to,
-      rows: rows.map((r) => ({
+      rows: rows.map((r, i) => ({
         sale_day: r.sale_day,
         paid_at: iso(r.paid_at),
         code: r.code,
@@ -1157,6 +1185,7 @@ export async function rinkExport(from: string, to: string): Promise<VenueResult<
         hours: r.duration_minutes == null ? null : Math.round((r.duration_minutes / 60) * 100) / 100,
         price: r.price ?? 0,
         payment_method: r.payment_method,
+        cash_part: cashPart.get(i) ?? 0,
         sold_by_name: r.channel === "cashier" ? r.sold_by_name : null,
         status: r.status,
         started_at: iso(r.started_at),

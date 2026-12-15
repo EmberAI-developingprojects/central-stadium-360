@@ -86,6 +86,7 @@ type SaleRow = {
   id: string;
   status: TicketStatus;
   payment_method: PaymentMethod;
+  cash_amount: number;
   total: number;
   paid_at: string | null;
   buyer_phone: string | null;
@@ -97,7 +98,7 @@ async function loadSale(orderId: string): Promise<SaleRow | null> {
   const d = getDb();
   if (!d) return null;
   const { rows } = await d.query<SaleRow>(
-    `SELECT id, status, payment_method, total, paid_at, buyer_phone, items, channel
+    `SELECT id, status, payment_method, cash_amount, total, paid_at, buyer_phone, items, channel
        FROM public.venue_orders WHERE id = $1`,
     [orderId],
   );
@@ -126,6 +127,7 @@ async function saleView(
     status: row.status,
     method: row.payment_method,
     amount: row.total,
+    cash_amount: row.cash_amount ?? 0,
     size: item?.zone_name_mn ?? "",
     hours: item?.hours ?? 1,
     qty: item?.qty ?? 1,
@@ -153,7 +155,7 @@ export async function createCashierSale(
       method: input.method,
       buyer_phone: input.phone,
     },
-    { channel: "cashier", soldBy: staffId, hours: input.hours },
+    { channel: "cashier", soldBy: staffId, hours: input.hours, cashAmount: input.cash_amount },
   );
   if (!created.ok) return created;
   const orderId = created.data.order_id;

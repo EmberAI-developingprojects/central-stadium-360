@@ -70,7 +70,9 @@ const MAX_QTY = 10;
 
 type Step =
   | { kind: "form" }
-  | { kind: "confirm"; method: "card" | "cash" }
+  | { kind: "confirm"; method: "card" | "cash"; cash?: number }
+  /** Mixed payment: the cashier types the cash taken, then the rest goes on POS or QPay. */
+  | { kind: "mixed" }
   | { kind: "qpay"; sale: RinkCashierSale }
   | { kind: "done"; sale: RinkCashierSale };
 
@@ -175,6 +177,7 @@ function SellPanel({
   const [zoneId, setZoneId] = useState<string | null>(null);
   const [hours, setHours] = useState(info?.min_hours ?? 2);
   const [qty, setQty] = useState(1);
+  const [cashText, setCashText] = useState("");
   const [step, setStep] = useState<Step>({ kind: "form" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -191,16 +194,21 @@ function SellPanel({
     setZoneId(null);
     setHours(info?.min_hours ?? 2);
     setQty(1);
+    setCashText("");
     setError("");
     setStep({ kind: "form" });
   };
 
-  const sell = async (method: PaymentMethod) => {
+  // Mixed payment: the cash part must leave something for POS or QPay.
+  const cashPart = Number(cashText) || 0;
+  const cashOk = cashPart >= 1 && cashPart < amount;
+
+  const sell = async (method: PaymentMethod, cash?: number) => {
     if (busyRef.current || !ready || !size) return;
     busyRef.current = true;
     setBusy(true);
     setError("");
-    const res = await api.scanner.sell({ phone, zone_id: size.zone_id, hours, qty, method });
+    const res = await api.scanner.sell({ phone, zone_id: size.zone_id, hours, qty, method, ...(cash ? { cash_amount: cash } : {}) });
     busyRef.current = false;
     setBusy(false);
     void reloadInfo();
@@ -234,7 +242,11 @@ function SellPanel({
         void reloadInfo();
       } else if (res.data.status === "cancelled") {
         setStep({ kind: "form" });
-        setError("QPay хугацаа дууссан тул цуцлагдлаа. Дахин сонгоно уу.");
+        setError(
+          `QPay хугацаа дууссан тул цуцлагдлаа. Дахин сонгоно уу.${
+            qpaySale.cash_amount ? ` Бэлнээр авсан ${mnt(qpaySale.cash_amount)}-ийг буцааж өгөх эсвэл дахин сонгохдоо тооцоорой.` : ""
+          }`,
+        );
         void reloadInfo();
       }
     }, 3000);
@@ -262,6 +274,8 @@ function SellPanel({
     }
     // Back to the form with everything kept, to take card or cash instead.
     setStep({ kind: "form" });
+    if (qpaySale.cash_amount)
+      setError(`QPay цуцлагдлаа. Бэлнээр авсан ${mnt(qpaySale.cash_amount)}-ийг буцааж өгөх эсвэл дахин сонгохдоо тооцоорой.`);
   };
 
   if (step.kind === "done") {
@@ -286,6 +300,12 @@ function SellPanel({
         <div className="text-[15px] font-semibold text-zinc-600">
           Размер {step.sale.size} · {step.sale.hours} цаг{step.sale.qty > 1 ? ` · ${step.sale.qty} тасалбар` : ""} · {mnt(step.sale.amount)}
         </div>
+        {step.sale.cash_amount > 0 && (
+          <div className="w-full rounded-xl bg-emerald-50 text-emerald-900 px-4 py-3 text-center text-[15px]">
+            Бэлнээр {mnt(step.sale.cash_amount)} авсан. Үлдэгдэл{" "}
+            <strong className="text-[18px]">{mnt(step.sale.amount - step.sale.cash_amount)}</strong>-ийг QPay-ээр
+          </div>
+        )}
         {step.sale.qr_text ? (
           <div className="bg-white p-3 rounded-xl border border-solid border-zinc-200">
             <QRCodeSVG value={step.sale.qr_text} size={260} level="M" />
@@ -450,16 +470,77 @@ function SellPanel({
           <p className="m-0 text-center text-[16px]">
             <strong className="text-[26px] block mb-1">{mnt(amount)}</strong>
             {qty > 1 && <span className="block text-[14px] text-zinc-600 mb-1">{qty} тасалбар</span>}
-            {step.method === "card" ? "POS-оор төлсөн үү?" : "бэлнээр хүлээн авсан уу?"}
+            {step.cash ? (
+              <>
+                Бэлнээр <strong>{mnt(step.cash)}</strong> авч, POS-оор <strong>{mnt(amount - step.cash)}</strong> уншуулсан уу?
+              </>
+            ) : step.method === "card" ? (
+              "POS-оор төлсөн үү?"
+            ) : (
+              "бэлнээр хүлээн авсан уу?"
+            )}
           </p>
           <button
             type="button"
             disabled={busy}
-            onClick={() => void sell(step.method)}
+            onClick={() => void sell(step.method, step.cash)}
             className="rounded-xl bg-emerald-600 text-white border-0 cursor-pointer font-bold py-4 text-[17px] disabled:opacity-60 font-[inherit]"
           >
-            {busy ? "Бүртгэж байна…" : step.method === "card" ? "Тийм, POS-оор төлсөн" : "Тийм, хүлээн авсан"}
+            {busy
+              ? "Бүртгэж байна…"
+              : step.cash
+                ? "Тийм, хоёуланг нь авсан"
+                : step.method === "card"
+                  ? "Тийм, POS-оор төлсөн"
+                  : "Тийм, хүлээн авсан"}
           </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setStep(step.cash ? { kind: "mixed" } : { kind: "form" })}
+            className="rounded-xl bg-white border border-solid border-zinc-300 font-medium py-3 cursor-pointer font-[inherit]"
+          >
+            Болих
+          </button>
+        </section>
+      ) : step.kind === "mixed" ? (
+        <section className="rounded-2xl bg-white text-zinc-950 p-5 flex flex-col gap-3 border border-solid border-zinc-200">
+          <div className="text-center text-[15px] text-zinc-600">
+            Нийт <strong className="text-zinc-950 text-[20px]">{mnt(amount)}</strong>
+          </div>
+          <label className="flex flex-col gap-2">
+            <span className="text-[14px] font-semibold text-zinc-700">Бэлнээр авсан дүн</span>
+            <input
+              value={cashText}
+              onChange={(e) => {
+                setCashText(e.target.value.replace(/\D+/g, "").replace(/^0+/, "").slice(0, 7));
+                setError("");
+              }}
+              inputMode="numeric"
+              autoComplete="off"
+              autoFocus
+              placeholder="5000"
+              aria-invalid={cashText !== "" && !cashOk}
+              className="rounded-xl bg-white border border-solid border-zinc-300 px-4 py-4 text-[24px] font-semibold tabular-nums text-zinc-950 placeholder:text-zinc-300 font-[inherit]"
+            />
+          </label>
+          {cashText !== "" && !cashOk ? (
+            <p className="m-0 text-[14px] text-red-600">
+              {cashPart >= amount ? `Бэлэн дүн нийтээс (${mnt(amount)}) бага байх ёстой. Бүтэн бэлнээр бол "Бэлэн мөнгө"-г сонгоно уу.` : "Бэлнээр авсан дүнгээ оруулна уу."}
+            </p>
+          ) : cashOk ? (
+            <p className="m-0 text-center text-[16px]">
+              Үлдэгдэл <strong className="text-[24px]" data-testid="mixed-rest">{mnt(amount - cashPart)}</strong>
+            </p>
+          ) : null}
+          <div className="grid grid-cols-2 gap-2">
+            <PayButton
+              label="Үлдэгдлийг POS-оор"
+              disabled={!ready || !cashOk || busy}
+              onClick={() => setStep({ kind: "confirm", method: "card", cash: cashPart })}
+            />
+            <PayButton label="Үлдэгдлийг QPay-ээр" disabled={!ready || !cashOk || busy} onClick={() => void sell("qpay", cashPart)} />
+          </div>
           <button
             type="button"
             disabled={busy}
@@ -472,10 +553,11 @@ function SellPanel({
       ) : (
         <div className="flex flex-col gap-2">
           <span className="text-[14px] font-semibold text-zinc-700">Төлбөр</span>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <PayButton label="QPay" disabled={!ready || busy} onClick={() => void sell("qpay")} busy={busy} />
             <PayButton label="POS" disabled={!ready || busy} onClick={() => setStep({ kind: "confirm", method: "card" })} />
             <PayButton label="Бэлэн мөнгө" disabled={!ready || busy} onClick={() => setStep({ kind: "confirm", method: "cash" })} />
+            <PayButton label="Холимог" disabled={!ready || busy} onClick={() => setStep({ kind: "mixed" })} />
           </div>
           {!ready && (
             <p className="m-0 text-[13px] text-zinc-500 text-center">
@@ -555,7 +637,14 @@ function Slip({ sale, venue }: { sale: RinkCashierSale; venue: string }) {
       {t && row("Дуусах цаг", ubClock(t.ends_at))}
       {many && row("Тасалбарын тоо", String(all.length))}
       {row(many ? "Нийт үнэ" : "Үнэ", mnt(sale.amount))}
-      {row("Төлбөр", METHOD_LABEL[sale.method])}
+      {sale.cash_amount > 0 ? (
+        <>
+          {row("Бэлэн мөнгө", mnt(sale.cash_amount))}
+          {row(METHOD_LABEL[sale.method], mnt(sale.amount - sale.cash_amount))}
+        </>
+      ) : (
+        row("Төлбөр", METHOD_LABEL[sale.method])
+      )}
       {row("Худалдан авсан", ubDateTime(sale.paid_at))}
       <div className="text-center text-[12.5px] mt-3 leading-snug">
         Цаг тань худалдан авснаас эхэлсэн.

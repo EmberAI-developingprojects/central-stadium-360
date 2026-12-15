@@ -1611,6 +1611,62 @@ describe("cashier", () => {
     assert.equal(n[0].n, 1);
   });
 
+  it("takes a mixed payment: part in cash, the rest by POS, and splits it in the money and the Excel", async () => {
+    const rink = await cashierRink();
+    const before = (await call(app, "GET", "/admin/rink/live", { token: admin.token })).json.data.totals.sales;
+    // 2 pairs × 15,000₮ = 30,000₮: 5,000₮ in cash, 25,000₮ on the POS.
+    const res = await sell({ phone: "88334490", zone_id: zoneOf(rink, "38"), hours: 2, qty: 2, method: "card", cash_amount: 5000 });
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    const sale = res.json.data as Sale & { cash_amount: number; tickets: unknown[] };
+    assert.deepEqual([sale.status, sale.method, sale.amount, sale.cash_amount, sale.tickets.length], ["paid", "card", 30000, 5000, 2]);
+    const { rows } = await env.sql.query(`SELECT payment_method, total, cash_amount FROM public.venue_orders WHERE id = $1`, [sale.order_id]);
+    assert.deepEqual(rows[0], { payment_method: "card", total: 30000, cash_amount: 5000 });
+
+    const live = await call(app, "GET", "/admin/rink/live", { token: admin.token });
+    assert.equal(live.json.data.totals.sales.pos.amount - before.pos.amount, 25000);
+    assert.equal(live.json.data.totals.sales.cash.amount - before.cash.amount, 5000);
+    const s = [...live.json.data.active].find((x: { code: string }) => x.code === sale.ticket!.code);
+    assert.deepEqual([s.payment_method, s.cash_amount], ["pos", 5000]);
+
+    const { rows: d } = await env.sql.query<{ today: string }>(
+      `SELECT to_char((now() AT TIME ZONE 'Asia/Ulaanbaatar')::date, 'YYYY-MM-DD') AS today`,
+    );
+    const ex = await call(app, "GET", `/admin/rink/export?from=${d[0].today}&to=${d[0].today}`, { token: admin.token });
+    const mine = ex.json.data.rows.filter((r: { code: string }) => (sale.tickets as { code: string }[]).some((t) => t.code === r.code));
+    assert.equal(mine.length, 2);
+    assert.equal(mine.reduce((a: number, r: { cash_part: number }) => a + r.cash_part, 0), 5000, "the cash parts add up");
+    assert.ok(mine.every((r: { payment_method: string; cash_part: number }) => r.payment_method === "pos" && r.cash_part > 0));
+  });
+
+  it("takes a mixed payment with QPay for the rest: the QR bills only the remainder", async () => {
+    const rink = await cashierRink();
+    const res = await sell({ phone: "88334491", zone_id: zoneOf(rink, "38"), hours: 2, method: "qpay", cash_amount: 5000 });
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    const sale = res.json.data;
+    assert.deepEqual([sale.status, sale.amount, sale.cash_amount], ["pending", 15000, 5000]);
+    const { rows } = await env.sql.query(`SELECT qpay_invoice_id FROM public.venue_orders WHERE id = $1`, [sale.order_id]);
+    const inv = env.qpay.invoices.get(rows[0].qpay_invoice_id)!;
+    assert.equal(inv.amount, 10000);
+    assert.ok(JSON.stringify(inv.body).includes("бэлнээс үлдсэн"));
+    env.qpay.pay(rows[0].qpay_invoice_id);
+    const paid = await call(app, "GET", `/scanner/cashier/sales/${sale.order_id}`, { token: scanner.token });
+    assert.equal(paid.json.data.status, "paid");
+    assert.equal(paid.json.data.ticket.status, "active");
+  });
+
+  it("refuses a mixed payment whose cash part is not less than the price, or with cash as the rest", async () => {
+    const rink = await cashierRink();
+    const zone = zoneOf(rink, "38");
+    for (const [method, cash] of [["card", 15000], ["card", 20000], ["qpay", 15000]] as const) {
+      const r = await sell({ phone: "88334492", zone_id: zone, hours: 2, method, cash_amount: cash });
+      assert.equal(r.status, 400, `${method} ${cash}`);
+      assert.equal(r.json.error, "invalid_cash_amount");
+    }
+    assert.equal((await sell({ phone: "88334492", zone_id: zone, hours: 2, method: "cash", cash_amount: 5000 })).status, 400);
+    assert.equal((await sell({ phone: "88334492", zone_id: zone, hours: 2, method: "card", cash_amount: 0 })).status, 400);
+    assert.equal(await zoneSold(zone), 0, "nothing held");
+  });
+
   it("cancels an unpaid QPay sale: the QR is withdrawn and the pair goes back", async () => {
     const rink = await cashierRink();
     const zone = zoneOf(rink, "40");
