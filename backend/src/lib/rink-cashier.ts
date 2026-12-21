@@ -21,8 +21,8 @@ import {
 // size and the hours, and take QPay, card or cash. No QR is scanned: the
 // skater's time starts as soon as the sale is paid.
 
-/** The cashier sells 2 hours at the least. */
-export const RINK_CASHIER_MIN_HOURS = 2;
+/** The cashier and the kiosk sell 1 hour at the least. */
+export const RINK_CASHIER_MIN_HOURS = 1;
 export const RINK_CASHIER_MAX_HOURS = 8;
 /** Most pairs one Касс sale can take (a family or a group). */
 export const RINK_CASHIER_MAX_QTY = 10;

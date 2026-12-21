@@ -67,6 +67,8 @@ function useServerNow(serverTime: string | null): number {
 
 /** Most pairs one sale can take; the backend allows the same. */
 const MAX_QTY = 10;
+/** The hours picked for a new sale; the fewest on sale come from the backend. */
+const DEFAULT_HOURS = 2;
 
 type Step =
   | { kind: "form" }
@@ -175,7 +177,7 @@ function SellPanel({
 }) {
   const [phone, setPhone] = useState("");
   const [zoneId, setZoneId] = useState<string | null>(null);
-  const [hours, setHours] = useState(info?.min_hours ?? 2);
+  const [hours, setHours] = useState(DEFAULT_HOURS);
   const [qty, setQty] = useState(1);
   const [cashText, setCashText] = useState("");
   const [step, setStep] = useState<Step>({ kind: "form" });
@@ -185,14 +187,14 @@ function SellPanel({
 
   const size = info?.sizes.find((s) => s.zone_id === zoneId) ?? null;
   const maxQty = Math.max(1, Math.min(MAX_QTY, size?.available ?? MAX_QTY));
-  const ready = isPhone(phone) && !!size && size.available >= qty && hours >= (info?.min_hours ?? 2);
+  const ready = isPhone(phone) && !!size && size.available >= qty && hours >= (info?.min_hours ?? 1);
   // A size's price is for the rink's set time (e.g. 120 minutes); hours pro rata.
   const amount = size ? rinkHoursPrice(size.price, hours, info?.rink?.duration_minutes) * qty : 0;
 
   const reset = () => {
     setPhone("");
     setZoneId(null);
-    setHours(info?.min_hours ?? 2);
+    setHours(DEFAULT_HOURS);
     setQty(1);
     setCashText("");
     setError("");
@@ -341,7 +343,7 @@ function SellPanel({
       </div>
     );
 
-  const minHours = info.min_hours ?? 2;
+  const minHours = info.min_hours ?? 1;
   const hourChoices = Array.from({ length: info.max_hours - minHours + 1 }, (_, i) => i + minHours);
   // What a size's price buys: the rink's set time, e.g. "2 цаг".
   const perLabel = hoursLabel(info.rink?.duration_minutes ?? 60);

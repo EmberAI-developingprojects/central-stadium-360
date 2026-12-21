@@ -493,7 +493,7 @@ describe("kiosk sale", () => {
     const z40 = rink.sizes.find((s) => s.size === "40")!.zone_id;
     const bad = await call(app, "POST", "/kiosk/orders", {
       kiosk: true,
-      body: { event_id: rink.id, items: [{ zone_id: z38, qty: 1, hours: 1 }], method: "card", buyer_phone: "99112234" },
+      body: { event_id: rink.id, items: [{ zone_id: z38, qty: 1, hours: 0 }], method: "card", buyer_phone: "99112234" },
     });
     assert.equal(bad.status, 400);
     const order = await call(app, "POST", "/kiosk/orders", {
@@ -501,6 +501,7 @@ describe("kiosk sale", () => {
       body: {
         event_id: rink.id,
         items: [
+          { zone_id: z38, qty: 1, hours: 1 },
           { zone_id: z38, qty: 1, hours: 2 },
           { zone_id: z38, qty: 1, hours: 3 },
           { zone_id: z40, qty: 2, hours: 4 },
@@ -510,27 +511,28 @@ describe("kiosk sale", () => {
       },
     });
     assert.equal(order.status, 200, JSON.stringify(order.json));
-    assert.equal(order.json.data.total, 10000 + 15000 + 2 * 24000);
+    assert.equal(order.json.data.total, 5000 + 10000 + 15000 + 2 * 24000);
     const paid = await call(app, "POST", `/kiosk/orders/${order.json.data.order_id}/card-result`, {
       kiosk: true,
       body: { approved: true },
     });
     assert.equal(paid.status, 200, JSON.stringify(paid.json));
     const codes = (paid.json.data.tickets as { code: string }[]).map((t) => t.code);
-    assert.equal(codes.length, 4);
+    assert.equal(codes.length, 5);
     const minutes = await Promise.all(codes.map(async (c) => (await ticketRow(c)).duration_minutes));
-    assert.deepEqual([...minutes].sort((a, b) => a - b), [120, 180, 240, 240]);
-    assert.equal(await zoneSold(z38), 2);
+    assert.deepEqual([...minutes].sort((a, b) => a - b), [60, 120, 180, 240, 240]);
+    assert.equal(await zoneSold(z38), 3);
     assert.equal(await zoneSold(z40), 2);
     const jobs = await call(app, "GET", "/kiosk/print-jobs", { kiosk: true });
     const job = (jobs.json.data as { order_id: string; tickets: { code: string; duration_minutes: number; unit_price: number }[] }[]).find(
       (j) => j.order_id === order.json.data.order_id,
     )!;
     const priced = job.tickets.map((t) => [t.duration_minutes, t.unit_price]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    assert.deepEqual(priced, [[120, 10000], [180, 15000], [240, 24000], [240, 24000]]);
+    assert.deepEqual(priced, [[60, 5000], [120, 10000], [180, 15000], [240, 24000], [240, 24000]]);
   });
 
   it("prices odd set times pro rata, to the tugrik", async () => {
+    assert.equal(rinkHoursPrice(10000, 1, 120), 5000);
     assert.equal(rinkHoursPrice(10000, 2, 120), 10000);
     assert.equal(rinkHoursPrice(10000, 3, 120), 15000);
     assert.equal(rinkHoursPrice(10000, 2, 90), 13333);
@@ -1483,7 +1485,17 @@ describe("cashier", () => {
       d.sizes.map((s: { size: string; price: number; available: number }) => [s.size, s.price, s.available]),
       [["38", 15000, 5], ["40", 20000, 1]],
     );
+    assert.equal(d.min_hours, 1);
     assert.ok(d.max_hours >= 3);
+  });
+
+  it("sells one hour at half the two-hour price", async () => {
+    const rink = await cashierRink();
+    await env.sql.query("UPDATE public.events SET rink_duration_minutes = 120 WHERE id = $1", [rink.id]);
+    const res = await sell({ phone: "88334454", zone_id: zoneOf(rink, "38"), hours: 1, method: "cash" });
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    assert.equal(res.json.data.amount, 7500);
+    assert.equal((await ticketRow(res.json.data.ticket.code)).duration_minutes, 60);
   });
 
   it("sells for cash: the size price is for the set time, hours pro rata, starts the time now, numbers it, and texts the number", async () => {
@@ -1705,7 +1717,6 @@ describe("cashier", () => {
     assert.equal((await sell({ ...ok, phone: "1234" })).status, 400);
     assert.equal((await sell({ ...ok, phone: "59112234" })).json.error, "phone_required");
     assert.equal((await sell({ ...ok, hours: 0 })).status, 400);
-    assert.equal((await sell({ ...ok, hours: 1 })).status, 400, "2 hours at the least");
     assert.equal((await sell({ ...ok, hours: 1.5 })).status, 400);
     assert.equal((await sell({ ...ok, hours: 99 })).status, 400);
     assert.equal((await sell({ ...ok, method: "bitcoin" })).status, 400);

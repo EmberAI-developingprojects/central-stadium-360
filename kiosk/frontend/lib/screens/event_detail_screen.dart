@@ -304,7 +304,7 @@ class _HoursDialog extends StatefulWidget {
 }
 
 class _HoursDialogState extends State<_HoursDialog> {
-  int _hours = rinkMinHours;
+  int _hours = rinkDefaultHours;
 
   int _price(int h) => rinkHoursPrice(widget.zone.price, h, widget.setMinutes) * widget.qty;
   int get _line => _price(_hours);

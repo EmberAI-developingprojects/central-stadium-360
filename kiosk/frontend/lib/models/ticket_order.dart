@@ -5,8 +5,11 @@ import 'zone.dart';
 enum PaymentMethod { qpay, card }
 
 /// Ice rink: the hours a skater can buy at once (the backend checks the same).
-const int rinkMinHours = 2;
+const int rinkMinHours = 1;
 const int rinkMaxHours = 8;
+
+/// The hours picked when the pop-up opens.
+const int rinkDefaultHours = 2;
 
 /// Ice rink: what [hours] cost. A size's price is for the rink's set time
 /// (admin "Гулгах хугацаа", e.g. 120 minutes): 10,000₮ for 120 minutes makes

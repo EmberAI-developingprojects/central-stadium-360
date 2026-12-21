@@ -81,6 +81,7 @@ void main() {
       expect(o.quantity, 3);
       // 15,000₮ buys the 120-minute set time: 2 h 15,000₮, 3 h 22,500₮.
       expect(o.total, 15000 + 2 * 22500);
+      expect(rinkHoursPrice(10000, 1, 120), 5000);
       expect(rinkHoursPrice(10000, 3, 120), 15000);
       expect(rinkHoursPrice(10000, 2, 90), 13333);
       final p = o.copyWith(buyerPhone: '99112234');
@@ -120,11 +121,19 @@ void main() {
     expect(find.text('Размер 38 · 3 цаг'), findsOneWidget);
 
     await pickSizeAndOpen();
+    await tester.tap(find.text('1 цаг'));
+    await tester.pump();
+    expect(find.text('7,500₮'), findsWidgets);
+    await tester.tap(find.text('Сагслах'));
+    await tester.pumpAndSettle();
+    expect(find.text('Размер 38 · 1 цаг'), findsOneWidget);
+
+    await pickSizeAndOpen();
     await tester.tap(find.text('Төлбөр рүү шилжих').last);
     await tester.pumpAndSettle();
     final phone = tester.widget<RinkPhoneScreen>(find.byType(RinkPhoneScreen));
-    expect(phone.order.items.map((i) => (i.qty, i.hours)), [(1, 3), (1, 2)]);
-    expect(phone.order.total, 22500 + 15000);
+    expect(phone.order.items.map((i) => (i.qty, i.hours)), [(1, 3), (1, 1), (1, 2)]);
+    expect(phone.order.total, 22500 + 7500 + 15000);
   });
 
   group('strings', () {
@@ -132,8 +141,8 @@ void main() {
       final mn = S(Lang.mn);
       final en = S(Lang.en);
       final rink = Event.fromJson(_json(kind: 'rink', duration: 120));
-      expect(mn.eventWhen(rink), '2–8 цаг, цагаа сонгоно');
-      expect(en.eventWhen(rink), '2–8 h, you choose');
+      expect(mn.eventWhen(rink), '1–8 цаг, цагаа сонгоно');
+      expect(en.eventWhen(rink), '1–8 h, you choose');
       expect(mn.rinkDuration(90), '90 минут гулгана');
       expect(mn.sizeLabel('38'), 'Размер 38');
       final match = Event.fromJson(_json());
