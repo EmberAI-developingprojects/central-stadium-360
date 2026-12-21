@@ -47,6 +47,11 @@ void main() {
       expect(e.kind, 'event');
       expect(e.rinkDurationMinutes, isNull);
     });
+
+    test('starts from one hour at the rink, from the zone price at an event', () {
+      expect(Event.fromJson(_json(kind: 'rink', duration: 120)).lowestPrice, 7500);
+      expect(Event.fromJson(_json()).lowestPrice, 15000);
+    });
   });
 
   group('rink phone', () {

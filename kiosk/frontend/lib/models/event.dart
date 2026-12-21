@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../l10n/app_lang.dart';
 import 'parse.dart';
+import 'ticket_order.dart';
 import 'zone.dart';
 
 /// An event in the catalog. In production this is read from Firebase;
@@ -110,8 +111,11 @@ class Event {
   String subtitle(Lang lang) => lang == Lang.mn ? subtitleMn : subtitleEn;
   String description(Lang lang) => lang == Lang.mn ? descriptionMn : descriptionEn;
 
-  int get lowestPrice =>
-      zones.map((z) => z.price).fold<int>(1 << 30, (a, b) => a < b ? a : b);
+  /// The least a customer can pay. At the rink that is the fewest hours on
+  /// sale, since a size's price is for the rink's set time.
+  int get lowestPrice => zones
+      .map((z) => isRink ? rinkHoursPrice(z.price, rinkMinHours, rinkDurationMinutes) : z.price)
+      .fold<int>(1 << 30, (a, b) => a < b ? a : b);
 
   bool get anyAvailable => zones.any((z) => !z.soldOut);
 }
