@@ -22,12 +22,14 @@ export type FakeQPay = {
   pay(invoiceId: string, amount?: number): void;
   /** Make invoice cancellation fail, as when QPay is down. */
   failCancel: boolean;
+  /** Issue e-barimts (off by default: QPay answers 404). */
+  ebarimt: boolean;
   close(): Promise<void>;
 };
 
 function startFakeQPay(): Promise<FakeQPay> {
   const invoices: FakeQPay["invoices"] = new Map();
-  const state = { failCancel: false };
+  const state = { failCancel: false, ebarimt: false };
   const server: Server = createServer(async (req, res) => {
     let raw = "";
     for await (const chunk of req) raw += chunk;
@@ -68,6 +70,14 @@ function startFakeQPay(): Promise<FakeQPay> {
         rows: [{ payment_id: `pay-${body.object_id}`, payment_status: "PAID", payment_amount: inv.paid }],
       });
     }
+    if (req.url === "/v2/ebarimt/create" && state.ebarimt) {
+      return send(200, {
+        id: `eb-${body.payment_id}`,
+        ebarimt_qr_data: `EBQR:${body.payment_id}`,
+        ebarimt_lottery: "AB 12345678",
+        ebarimt_status: "REGISTERED",
+      });
+    }
     send(404, { error: "not_found" });
   });
   return new Promise((resolve) => {
@@ -81,6 +91,12 @@ function startFakeQPay(): Promise<FakeQPay> {
         },
         set failCancel(v: boolean) {
           state.failCancel = v;
+        },
+        get ebarimt() {
+          return state.ebarimt;
+        },
+        set ebarimt(v: boolean) {
+          state.ebarimt = v;
         },
         pay(id, amount) {
           const inv = invoices.get(id);

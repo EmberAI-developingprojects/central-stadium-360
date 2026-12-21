@@ -862,6 +862,18 @@ export interface RinkCashierSaleInput {
   cash_amount?: number;
 }
 
+/** The e-barimt QPay issued for a cashier sale; it covers what QPay took. */
+export interface RinkSaleEbarimt {
+  /** ДДТД. */
+  ddtd: string;
+  qr_data: string;
+  /** Empty when there is none. */
+  lottery: string;
+  date: string | null;
+  vat: number;
+  city_tax: number;
+}
+
 /** One cashier sale, as the Касс page follows it from QR to the printed-style slip. */
 export interface RinkCashierSale {
   order_id: string;
@@ -883,6 +895,8 @@ export interface RinkCashierSale {
   ticket: RinkTicketView | null;
   /** Once paid: every ticket of the sale, by number. */
   tickets: RinkTicketView[];
+  /** QPay only, once paid: null until QPay has issued it. */
+  ebarimt: RinkSaleEbarimt | null;
   phone_masked: string | null;
 }
 

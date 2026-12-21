@@ -6,8 +6,8 @@ import { mnt, ubClock } from "./format";
 
 // The paper ticket for the desk's own 80 mm printer, laid out like the slip the
 // kiosk prints. Printed by the browser: one long page as tall as the slip, so
-// the roll is not fed to a full A4 length. No e-barimt here: QPay and the POS
-// terminal issue their own.
+// the roll is not fed to a full A4 length. A QPay sale's e-barimt is joined under
+// the tickets; the POS terminal prints its own.
 
 /** Kept per computer: a phone at the rink has no printer, the desk has one. */
 const AUTO_KEY = "rink-kass-auto-print";
@@ -30,6 +30,7 @@ const CSS = `
 .rink-print .sm { font-size: 3mm; }
 .rink-print .venue { font-size: 4.6mm; font-weight: 700; }
 .rink-print .no { font-size: 17mm; line-height: 1.05; font-weight: 900; font-variant-numeric: tabular-nums; }
+.rink-print .lottery { font-size: 6mm; font-weight: 700; }
 .rink-print .kv { display: flex; justify-content: space-between; gap: 3mm; }
 .rink-print .kv b { text-align: right; }
 .rink-print .rule { border-top: 0.3mm dashed #000; margin: 2mm 0; }
@@ -42,13 +43,19 @@ const CSS = `
   .rink-print { position: static; }
 }`;
 
+/** Tax lines keep their two decimals, as on the kiosk's slip. */
+const tax = (n: number) => `${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}₮`;
+
 export function RinkPrintSlip({
+  ready,
   sale,
   venue,
   methodLabel,
   durationLabel,
   purchased,
 }: {
+  /** False while the e-barimt is awaited: printing by itself holds off. */
+  ready: boolean;
   sale: RinkCashierSale;
   venue: string;
   methodLabel: string;
@@ -73,11 +80,15 @@ export function RinkPrintSlip({
   }, []);
 
   // Once per sale, as it is paid. Ticking the box later must not print by itself.
+  const printed = useRef<string | null>(null);
   useEffect(() => {
-    if (!readAuto()) return;
-    const t = setTimeout(print, 150);
+    if (!ready || printed.current === sale.order_id) return;
+    const t = setTimeout(() => {
+      printed.current = sale.order_id;
+      if (readAuto()) print();
+    }, 150);
     return () => clearTimeout(t);
-  }, [sale.order_id, print]);
+  }, [ready, sale.order_id, print]);
 
   const kv = (k: string, v: string) => (
     <div className="kv">
@@ -161,6 +172,32 @@ export function RinkPrintSlip({
             </>
           ) : (
             kv("Төлбөр", methodLabel)
+          )}
+          {sale.ebarimt && (
+            <>
+              <div className="rule" />
+              <div className="c">
+                <b>И-БАРИМТ</b>
+              </div>
+              <div className="c sm">Иргэн (B2C)</div>
+              <div className="sm">
+                ДДТД
+                <br />
+                <b style={{ overflowWrap: "anywhere" }}>{sale.ebarimt.ddtd}</b>
+              </div>
+              {kv("Дүн", mnt(sale.amount - sale.cash_amount))}
+              {sale.ebarimt.vat > 0 && kv("НӨАТ", tax(sale.ebarimt.vat))}
+              {sale.ebarimt.city_tax > 0 && kv("НХАТ", tax(sale.ebarimt.city_tax))}
+              <div className="qr">
+                <QRCodeSVG value={sale.ebarimt.qr_data} size={200} level="M" />
+              </div>
+              {sale.ebarimt.lottery && (
+                <>
+                  <div className="c sm">Сугалааны дугаар</div>
+                  <div className="c lottery">{sale.ebarimt.lottery}</div>
+                </>
+              )}
+            </>
           )}
         </div>,
         document.body,

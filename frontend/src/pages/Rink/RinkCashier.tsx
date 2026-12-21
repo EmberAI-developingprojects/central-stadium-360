@@ -70,6 +70,8 @@ function useServerNow(serverTime: string | null): number {
 const MAX_QTY = 10;
 /** The hours picked for a new sale; the fewest on sale come from the backend. */
 const DEFAULT_HOURS = 2;
+/** How long the paper waits for QPay's e-barimt; then the ticket prints without it. */
+const EBARIMT_WAIT_MS = 20_000;
 
 type Step =
   | { kind: "form" }
@@ -259,6 +261,25 @@ function SellPanel({
     };
   }, [qpaySale, onSold, reloadInfo]);
 
+  // QPay issues the e-barimt just after the payment: follow the sale until it is here.
+  const doneSale = step.kind === "done" ? step.sale : null;
+  const ebarimtFor = doneSale && doneSale.method === "qpay" && !doneSale.ebarimt ? doneSale.order_id : null;
+  const [ebarimtLate, setEbarimtLate] = useState<string | null>(null);
+  useEffect(() => {
+    if (!ebarimtFor) return;
+    let alive = true;
+    const timer = setInterval(async () => {
+      const res = await api.scanner.sale(ebarimtFor);
+      if (alive && res.ok && res.data.ebarimt) setStep({ kind: "done", sale: res.data });
+    }, 3000);
+    const late = setTimeout(() => setEbarimtLate(ebarimtFor), EBARIMT_WAIT_MS);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      clearTimeout(late);
+    };
+  }, [ebarimtFor]);
+
   const cancelQPay = async () => {
     if (!qpaySale || busyRef.current) return;
     busyRef.current = true;
@@ -290,7 +311,15 @@ function SellPanel({
             Дугаар болон дуусах цагийг <strong className="text-zinc-950">{step.sale.phone_masked}</strong> руу SMS-ээр илгээлээ.
           </p>
         )}
+        {ebarimtFor && (
+          <p role="status" className="m-0 rounded-xl bg-amber-50 px-4 py-3 text-center text-[14.5px] text-amber-900">
+            {ebarimtLate === ebarimtFor
+              ? "QPay и-баримт хараахан ирээгүй. Ирмэгц энд гарна, тасалбарыг дахин хэвлэж болно."
+              : "QPay и-баримт үүсгэж байна…"}
+          </p>
+        )}
         <RinkPrintSlip
+          ready={!ebarimtFor || ebarimtLate === ebarimtFor}
           sale={step.sale}
           venue="Төв цэнгэлдэх хүрээлэн"
           methodLabel={METHOD_LABEL[step.sale.method]}
@@ -656,6 +685,23 @@ function Slip({ sale, venue }: { sale: RinkCashierSale; venue: string }) {
         row("Төлбөр", METHOD_LABEL[sale.method])
       )}
       {row("Худалдан авсан", ubDateTime(sale.paid_at))}
+      {sale.ebarimt && (
+        <div data-testid="slip-ebarimt">
+          <hr className="border-0 border-t border-dashed border-zinc-400 my-3" />
+          <div className="text-center text-[15px] font-bold">И-БАРИМТ</div>
+          {sale.cash_amount > 0 && row("QPay-ээр төлсөн дүн", mnt(sale.amount - sale.cash_amount))}
+          <div className="flex justify-center my-2">
+            <QRCodeSVG value={sale.ebarimt.qr_data} size={190} level="M" />
+          </div>
+          {sale.ebarimt.lottery && (
+            <>
+              <div className="text-center text-[13px]">Сугалааны дугаар</div>
+              <div className="text-center text-[22px] font-extrabold">{sale.ebarimt.lottery}</div>
+            </>
+          )}
+          <hr className="border-0 border-t border-dashed border-zinc-400 my-3" />
+        </div>
+      )}
       <div className="text-center text-[12.5px] mt-3 leading-snug">
         Цаг тань худалдан авснаас эхэлсэн.
         <br />

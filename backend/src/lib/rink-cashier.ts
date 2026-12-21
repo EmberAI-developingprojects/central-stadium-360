@@ -92,13 +92,21 @@ type SaleRow = {
   buyer_phone: string | null;
   items: { zone_name_mn: string; hours?: number; qty?: number }[];
   channel: string;
+  ebarimt_id: string | null;
+  ebarimt_ddtd: string | null;
+  ebarimt_qr_data: string | null;
+  ebarimt_lottery: string | null;
+  ebarimt_date: string | null;
+  ebarimt_vat: string | number | null;
+  ebarimt_city_tax: string | number | null;
 };
 
 async function loadSale(orderId: string): Promise<SaleRow | null> {
   const d = getDb();
   if (!d) return null;
   const { rows } = await d.query<SaleRow>(
-    `SELECT id, status, payment_method, cash_amount, total, paid_at, buyer_phone, items, channel
+    `SELECT id, status, payment_method, cash_amount, total, paid_at, buyer_phone, items, channel,
+            ebarimt_id, ebarimt_ddtd, ebarimt_qr_data, ebarimt_lottery, ebarimt_date, ebarimt_vat, ebarimt_city_tax
        FROM public.venue_orders WHERE id = $1`,
     [orderId],
   );
@@ -136,6 +144,17 @@ async function saleView(
     paid_at: row.paid_at ? new Date(row.paid_at).toISOString() : null,
     ticket: tickets[0] ?? null,
     tickets,
+    ebarimt:
+      row.status === "paid" && row.payment_method === "qpay" && row.ebarimt_qr_data
+        ? {
+            ddtd: row.ebarimt_ddtd ?? row.ebarimt_id ?? "",
+            qr_data: row.ebarimt_qr_data,
+            lottery: row.ebarimt_lottery ?? "",
+            date: row.ebarimt_date ? new Date(row.ebarimt_date).toISOString() : null,
+            vat: Number(row.ebarimt_vat ?? 0),
+            city_tax: Number(row.ebarimt_city_tax ?? 0),
+          }
+        : null,
     phone_masked: maskPhone(row.buyer_phone),
   };
 }
@@ -177,12 +196,28 @@ async function cashierRow(orderId: string): Promise<VenueResult<SaleRow>> {
   return { ok: true, data: row };
 }
 
+/**
+ * The poll that sees the payment also asks QPay for the e-barimt. Another poll
+ * may arrive meanwhile, so only ask again once that first try has had its time.
+ */
+const EBARIMT_FIRST_TRY_MS = 10_000;
+
+function ebarimtMissing(row: SaleRow): boolean {
+  return (
+    row.status === "paid" &&
+    row.payment_method === "qpay" &&
+    !row.ebarimt_qr_data &&
+    !!row.paid_at &&
+    Date.now() - new Date(row.paid_at).getTime() > EBARIMT_FIRST_TRY_MS
+  );
+}
+
 /** Poll a QPay sale; paid, it carries the ticket with its number and end time. */
 export async function getCashierSale(orderId: string): Promise<VenueResult<RinkCashierSale>> {
   if (!getDb()) return NO_DB;
   const found = await cashierRow(orderId);
   if (!found.ok) return found;
-  if (found.data.status === "pending") {
+  if (found.data.status === "pending" || ebarimtMissing(found.data)) {
     const st = await getKioskOrderStatus(orderId);
     if (!st.ok) return st;
   }

@@ -1623,6 +1623,40 @@ describe("cashier", () => {
     assert.equal(n[0].n, 1);
   });
 
+  it("a QPay sale carries its e-barimt; one QPay could not issue at first follows; POS and cash carry none", async () => {
+    const rink = await cashierRink();
+    const poll = async (id: string) => (await call(app, "GET", `/scanner/cashier/sales/${id}`, { token: scanner.token })).json.data;
+    const invoice = async (id: string) =>
+      (await env.sql.query(`SELECT qpay_invoice_id FROM public.venue_orders WHERE id = $1`, [id])).rows[0].qpay_invoice_id as string;
+    try {
+      env.qpay.ebarimt = true;
+      const a = (await sell({ phone: "88334495", zone_id: zoneOf(rink, "38"), hours: 1, method: "qpay" })).json.data;
+      assert.equal(a.ebarimt, null);
+      const inv = await invoice(a.order_id);
+      env.qpay.pay(inv);
+      const paid = await poll(a.order_id);
+      assert.equal(paid.status, "paid");
+      assert.deepEqual([paid.ebarimt.qr_data, paid.ebarimt.lottery, paid.ebarimt.ddtd], [`EBQR:pay-${inv}`, "AB 12345678", `eb-pay-${inv}`]);
+
+      env.qpay.ebarimt = false;
+      const b = (await sell({ phone: "88334496", zone_id: zoneOf(rink, "38"), hours: 1, method: "qpay" })).json.data;
+      env.qpay.pay(await invoice(b.order_id));
+      const first = await poll(b.order_id);
+      assert.deepEqual([first.status, first.ebarimt], ["paid", null], "the sale stands without it");
+      env.qpay.ebarimt = true;
+      assert.equal((await poll(b.order_id)).ebarimt, null, "not asked twice at once");
+      await env.sql.query(`UPDATE public.venue_orders SET paid_at = paid_at - interval '11 seconds' WHERE id = $1`, [b.order_id]);
+      assert.equal((await poll(b.order_id)).ebarimt.lottery, "AB 12345678");
+
+      for (const method of ["card", "cash"]) {
+        const c = (await sell({ phone: "88334497", zone_id: zoneOf(rink, "38"), hours: 1, method })).json.data;
+        assert.deepEqual([c.status, c.ebarimt], ["paid", null]);
+      }
+    } finally {
+      env.qpay.ebarimt = false;
+    }
+  });
+
   it("takes a mixed payment: part in cash, the rest by POS, and splits it in the money and the Excel", async () => {
     const rink = await cashierRink();
     const before = (await call(app, "GET", "/admin/rink/live", { token: admin.token })).json.data.totals.sales;
