@@ -11,6 +11,7 @@ import type {
 } from "@cs360/shared";
 import { rinkHoursPrice } from "@cs360/shared";
 import { api } from "../../lib/api";
+import { RinkPrintSlip } from "./RinkPrintSlip";
 import { minutesLabel, minutesLeft, mnt, ubClock } from "./format";
 
 // Касс: rink staff sell skating time at the desk. Phone, skate size, hours,
@@ -289,6 +290,13 @@ function SellPanel({
             Дугаар болон дуусах цагийг <strong className="text-zinc-950">{step.sale.phone_masked}</strong> руу SMS-ээр илгээлээ.
           </p>
         )}
+        <RinkPrintSlip
+          sale={step.sale}
+          venue="Төв цэнгэлдэх хүрээлэн"
+          methodLabel={METHOD_LABEL[step.sale.method]}
+          durationLabel={step.sale.ticket ? hoursLabel(step.sale.ticket.duration_minutes) : `${step.sale.hours} цаг`}
+          purchased={ubDateTime(step.sale.paid_at)}
+        />
         <button type="button" onClick={reset} className="rounded-xl bg-zinc-950 text-white border-0 cursor-pointer font-bold py-4 text-[17px] font-[inherit]">
           Шинэ борлуулалт
         </button>
