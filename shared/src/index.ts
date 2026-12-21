@@ -771,6 +771,31 @@ export interface AdminRinkSession extends RinkTicketView {
   settled_by_name: string | null;
 }
 
+/** Why a ticket cannot be refunded. */
+export type RinkRefundBlock = "refunded" | "time_over" | "returned" | "void";
+
+/** Касс: today's ticket looked up by its number, to refund it. */
+export interface RinkRefundTicket {
+  ticket: RinkTicketView;
+  phone: string | null;
+  channel: "kiosk" | "cashier";
+  payment_method: RinkPayKind | null;
+  /** What the customer gets back: the ticket's own price. */
+  amount: number;
+  /** Mixed payment: the part of `amount` that was paid in cash (0 otherwise). */
+  cash_part: number;
+  paid_at: string | null;
+  /** Null: it can be refunded. */
+  blocked: RinkRefundBlock | null;
+  refunded_at: string | null;
+}
+
+export interface AdminRinkRefund extends AdminRinkSession {
+  refund_amount: number;
+  refunded_at: string;
+  refunded_by_name: string | null;
+}
+
 export interface AdminRinkLive {
   server_time: string;
   /** The day (YYYY-MM-DD, Ulaanbaatar) the money and the finished list are for. */
@@ -781,6 +806,8 @@ export interface AdminRinkLive {
   waiting: AdminRinkSession[];
   /** Sessions finished on `day`, newest first. */
   done_today: AdminRinkSession[];
+  /** Tickets refunded on `day`, newest first; the money below leaves them out. */
+  refunded: AdminRinkRefund[];
   totals: {
     sold_today: number;
     /** Today's ticket sales by payment (kiosk and cashier): tickets and money taken. */
@@ -791,6 +818,7 @@ export interface AdminRinkLive {
     overtime_paid_cash: number;
     /** Overtime by card: always the Касс's POS terminal. */
     overtime_paid_pos: number;
+    refunds: { count: number; amount: number };
   };
 }
 
@@ -821,10 +849,29 @@ export interface AdminRinkExportRow {
   settled_by_name: string | null;
 }
 
+/** A refunded rink ticket: listed apart in the Excel, in none of its totals. */
+export interface AdminRinkExportRefund {
+  /** The day it was refunded, which is the day it was sold (YYYY-MM-DD, Ulaanbaatar). */
+  day: string;
+  paid_at: string | null;
+  refunded_at: string;
+  code: string;
+  day_no: number | null;
+  channel: "kiosk" | "cashier";
+  size: string;
+  hours: number | null;
+  amount: number;
+  payment_method: RinkPayKind;
+  /** Mixed payment: the part given back in cash (0 otherwise). */
+  cash_part: number;
+  refunded_by_name: string | null;
+}
+
 export interface AdminRinkExport {
   from: string;
   to: string;
   rows: AdminRinkExportRow[];
+  refunds: AdminRinkExportRefund[];
 }
 
 // ---------------------------------------------------------------- rink cashier

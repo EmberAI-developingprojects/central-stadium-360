@@ -1657,6 +1657,135 @@ describe("cashier", () => {
     }
   });
 
+  describe("refund by the day's number", () => {
+    const find = (n: string | number, token = scanner.token) =>
+      call(app, "GET", `/scanner/cashier/refund/${Number(n)}`, { token });
+    const refund = (code: string, token = scanner.token) =>
+      call(app, "POST", "/scanner/cashier/refund", { token, body: { code } });
+    const liveNow = async () => (await call(app, "GET", "/admin/rink/live", { token: admin.token })).json.data;
+    const exported = async (key: "rows" | "refunds" = "rows") => {
+      const { rows } = await env.sql.query(`SELECT to_char((now() AT TIME ZONE 'Asia/Ulaanbaatar')::date, 'YYYY-MM-DD') AS d`);
+      return (await call(app, "GET", `/admin/rink/export?from=${rows[0].d}&to=${rows[0].d}`, { token: admin.token })).json.data[key];
+    };
+
+    it("voids the ticket, frees the pair, leaves the board and the day's money, and names who did it", async () => {
+      const rink = await cashierRink();
+      const zone = zoneOf(rink, "38");
+      const before = await liveNow();
+      const t = (await sell({ phone: "88335501", zone_id: zone, hours: 2, method: "cash" })).json.data.ticket;
+      assert.equal(await zoneSold(zone), 1);
+      const found = await find(t.number);
+      assert.equal(found.status, 200, JSON.stringify(found.json));
+      const f = found.json.data;
+      assert.deepEqual([f.ticket.code, f.amount, f.cash_part, f.payment_method, f.channel, f.blocked], [t.code, 15000, 0, "cash", "cashier", null]);
+      assert.equal(await zoneSold(zone), 1, "looking changes nothing");
+
+      const done = await refund(t.code);
+      assert.equal(done.status, 200, JSON.stringify(done.json));
+      assert.deepEqual([done.json.data.blocked, done.json.data.amount, done.json.data.ticket.status], ["refunded", 15000, "void"]);
+      assert.equal(await zoneSold(zone), 0);
+      const row = await ticketRow(t.code);
+      assert.ok(row.refunded_at && row.refunded_by);
+
+      const after = await liveNow();
+      assert.equal(after.totals.sold_today, before.totals.sold_today);
+      assert.deepEqual(after.totals.sales, before.totals.sales);
+      assert.equal(after.totals.refunds.count, before.totals.refunds.count + 1);
+      assert.equal(after.totals.refunds.amount, before.totals.refunds.amount + 15000);
+      assert.equal(after.refunded[0].code, t.code);
+      assert.ok(after.refunded[0].refunded_by_name);
+      assert.ok(!after.active.some((x: { code: string }) => x.code === t.code));
+      const board = await call(app, "GET", "/scanner/board", { token: scanner.token });
+      assert.ok(!board.json.data.rows.some((x: { number: string }) => x.number === t.number));
+      assert.ok(!(await exported()).some((x: { code: string }) => x.code === t.code));
+      const listed = (await exported("refunds")).find((x: { code: string }) => x.code === t.code);
+      assert.deepEqual([listed.amount, listed.payment_method, listed.channel, listed.hours], [15000, "cash", "cashier", 2]);
+      assert.ok(listed.refunded_by_name);
+      assert.equal((await scan(t.code)).json.data.verdict, "voided");
+    });
+
+    it("refunds once, even pressed twice at the same time", async () => {
+      const rink = await cashierRink();
+      const zone = zoneOf(rink, "38");
+      const s = (await sell({ phone: "88335502", zone_id: zone, hours: 1, qty: 2, method: "card" })).json.data;
+      const res = await Promise.all([refund(s.tickets[0].code), refund(s.tickets[0].code)]);
+      assert.deepEqual(res.map((r) => r.status).sort(), [200, 409]);
+      assert.equal(await zoneSold(zone), 1, "one pair back, the other still out");
+      assert.equal((await find(s.tickets[0].number)).json.data.blocked, "refunded");
+      assert.equal((await find(s.tickets[1].number)).json.data.blocked, null);
+    });
+
+    it("a kiosk cart: each ticket gives back its own hours' price, and the Excel prices them so", async () => {
+      const rink = await createRink({ sizes: [{ size: "38", count: 5, price: 10000 }] });
+      const zone = rink.sizes[0].zone_id;
+      const order = await call(app, "POST", "/kiosk/orders", {
+        kiosk: true,
+        body: { event_id: rink.id, items: [{ zone_id: zone, qty: 1, hours: 1 }, { zone_id: zone, qty: 1, hours: 4 }], method: "card", buyer_phone: "99112234" },
+      });
+      const paid = await call(app, "POST", `/kiosk/orders/${order.json.data.order_id}/card-result`, { kiosk: true, body: { approved: true } });
+      const rows = await Promise.all((paid.json.data.tickets as { code: string }[]).map((t) => ticketRow(t.code)));
+      const one = rows.find((r) => r.duration_minutes === 60)!;
+      const four = rows.find((r) => r.duration_minutes === 240)!;
+      const a = (await find(one.day_no)).json.data;
+      const b = (await find(four.day_no)).json.data;
+      assert.equal(a.channel, "kiosk");
+      assert.equal(b.amount, a.amount * 4);
+      assert.equal(a.amount + b.amount, order.json.data.total);
+      const kioskStats = async () => (await call(app, "GET", "/admin/kiosk/stats", { token: admin.token })).json.data.revenue;
+      const recon = async () => (await call(app, "GET", "/admin/kiosk/reconciliation", { token: admin.token })).json.data.totals;
+      const [statsBefore, reconBefore] = [await kioskStats(), await recon()];
+      const before = await liveNow();
+      assert.equal((await refund(four.code)).status, 200);
+      assert.equal(statsBefore - (await kioskStats()), b.amount, "the kiosk's sales leave it out too");
+      const reconAfter = await recon();
+      assert.deepEqual([reconBefore.revenue - reconAfter.revenue, reconBefore.byMethod.card - reconAfter.byMethod.card, reconBefore.tickets - reconAfter.tickets], [b.amount, b.amount, 1]);
+      const after = await liveNow();
+      assert.equal(before.totals.sales.card.amount - after.totals.sales.card.amount, b.amount);
+      const left = (await exported()).filter((x: { code: string }) => x.code === one.code || x.code === four.code);
+      assert.deepEqual(left.map((x: { code: string; price: number }) => [x.code, x.price]), [[one.code, a.amount]]);
+    });
+
+    it("a mixed payment: the cash and POS parts come back in shares that add up", async () => {
+      const rink = await cashierRink();
+      const zero = await liveNow();
+      const s = (await sell({ phone: "88335503", zone_id: zoneOf(rink, "38"), hours: 2, qty: 3, method: "card", cash_amount: 5000 })).json.data;
+      const first = (await find(s.tickets[0].number)).json.data;
+      assert.deepEqual([first.amount, first.cash_part], [15000, 1667]);
+      assert.equal((await refund(s.tickets[0].code)).status, 200);
+      const mid = await liveNow();
+      assert.equal(mid.refunded[0].cash_amount, 1667);
+      assert.equal(mid.totals.sales.cash.amount - zero.totals.sales.cash.amount, 3333);
+      assert.equal(mid.totals.sales.pos.amount - zero.totals.sales.pos.amount, 26667);
+      const ex = (await exported()).filter((x: { code: string }) => s.tickets.some((t: { code: string }) => t.code === x.code));
+      assert.equal(ex.length, 2);
+      assert.equal(ex.reduce((n: number, x: { cash_part: number }) => n + x.cash_part, 0), 3333);
+      await refund(s.tickets[1].code);
+      await refund(s.tickets[2].code);
+      assert.deepEqual((await liveNow()).totals.sales, zero.totals.sales);
+    });
+
+    it("refuses a finished, late or yesterday's ticket, an unknown number, a bad number and a customer", async () => {
+      const rink = await cashierRink();
+      const zone = zoneOf(rink, "38");
+      const s = (await sell({ phone: "88335504", zone_id: zone, hours: 1, qty: 3, method: "cash" })).json.data;
+      const [done, late, old] = s.tickets as { code: string; number: string }[];
+      await call(app, "POST", `/scanner/tickets/${done.code}/return`, { token: scanner.token });
+      assert.equal((await find(done.number)).json.data.blocked, "returned");
+      assert.equal((await refund(done.code)).status, 409);
+      await shiftSession(late.code, 90, -1);
+      assert.equal((await find(late.number)).json.data.blocked, "time_over");
+      assert.equal((await refund(late.code)).json.error, "refund_time_over");
+      await env.sql.query(`UPDATE public.venue_orders SET paid_at = paid_at - interval '1 day' WHERE id = $1`, [s.order_id]);
+      assert.equal((await find(old.number)).status, 404);
+      assert.equal((await refund(old.code)).status, 404);
+      assert.equal((await find(99999)).status, 404);
+      assert.equal((await call(app, "GET", "/scanner/cashier/refund/abc", { token: scanner.token })).status, 400);
+      assert.equal((await find(done.number, customer.token)).status, 403);
+      assert.equal((await refund(old.code, customer.token)).status, 403);
+      assert.equal(await zoneSold(zone), 2, "nothing was freed by a refusal");
+    });
+  });
+
   it("takes a mixed payment: part in cash, the rest by POS, and splits it in the money and the Excel", async () => {
     const rink = await cashierRink();
     const before = (await call(app, "GET", "/admin/rink/live", { token: admin.token })).json.data.totals.sales;

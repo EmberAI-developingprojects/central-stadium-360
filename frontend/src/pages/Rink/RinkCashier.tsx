@@ -7,6 +7,7 @@ import type {
   RinkCashierLive,
   RinkCashierSale,
   RinkOvertimeInvoice,
+  RinkRefundTicket,
   RinkTicketView,
 } from "@cs360/shared";
 import { rinkHoursPrice } from "@cs360/shared";
@@ -19,6 +20,7 @@ import { minutesLabel, minutesLeft, mnt, ubClock } from "./format";
 // linked) or cash. The time starts as soon as it is paid; the customer gets
 // their number here, by SMS, and on the LED board. "Мөсөн дээр" lists who is
 // skating; "Буцааж өгсөн" takes them off the board when the skates come back.
+// "Тасалбар буцаах" refunds one of today's tickets by its number.
 
 const METHOD_LABEL: Record<PaymentMethod, string> = {
   qpay: "QPay",
@@ -37,6 +39,10 @@ const ERRORS: Record<string, string> = {
   qpay_cancel_failed: "QPay-г цуцалж чадсангүй. Дахин оролдоно уу.",
   qpay_check_failed: "QPay-с хариу ирсэнгүй. Хэсэг хүлээгээд дахин оролдоно уу.",
   invalid_input: "Мэдээлэл дутуу байна.",
+  refund_refunded: "Энэ тасалбарыг аль хэдийн буцаасан байна. Мөнгө дахин бүү өгөөрэй.",
+  refund_time_over: "Цаг нь дууссан тул буцаах боломжгүй.",
+  refund_returned: "Гутлаа өгч, цаг нь хаагдсан тул буцаах боломжгүй.",
+  refund_void: "Энэ тасалбар хүчингүй болсон байна.",
 };
 
 export function errorText(error: string, status: number): string {
@@ -84,7 +90,7 @@ type Step =
   | { kind: "done"; sale: RinkCashierSale };
 
 export default function RinkCashier() {
-  const [tab, setTab] = useState<"sell" | "ice">("sell");
+  const [tab, setTab] = useState<"sell" | "ice" | "refund">("sell");
   const [info, setInfo] = useState<RinkCashierInfo | null>(null);
   const [infoError, setInfoError] = useState("");
   const [live, setLive] = useState<RinkCashierLive | null>(null);
@@ -121,11 +127,12 @@ export default function RinkCashier() {
         <h1 className="text-[17px] font-bold m-0">Касс</h1>
       </header>
 
-      <nav className="grid grid-cols-2 gap-2 px-4 pt-3 w-full max-w-[640px] mx-auto" aria-label="Касс">
+      <nav className="grid grid-cols-3 gap-2 px-4 pt-3 w-full max-w-[640px] mx-auto" aria-label="Касс">
         {(
           [
             ["sell", "Шинэ борлуулалт"],
             ["ice", `Мөсөн дээр${live ? ` (${live.tickets.length})` : ""}`],
+            ["refund", "Тасалбар буцаах"],
           ] as const
         ).map(([key, label]) => (
           <button
@@ -136,7 +143,7 @@ export default function RinkCashier() {
               if (key === "ice") void loadLive();
             }}
             aria-pressed={tab === key}
-            className={`relative rounded-xl border border-solid py-3 text-[15px] font-semibold cursor-pointer font-[inherit] ${
+            className={`relative rounded-xl border border-solid px-1 py-3 text-[15px] max-[480px]:text-[13.5px] leading-tight font-semibold cursor-pointer font-[inherit] ${
               tab === key ? "bg-zinc-950 text-white border-zinc-950" : "bg-white text-zinc-700 border-zinc-300"
             }`}
           >
@@ -161,6 +168,12 @@ export default function RinkCashier() {
         )}
         {tab === "sell" ? (
           <SellPanel info={info} reloadInfo={loadInfo} onSold={loadLive} />
+        ) : tab === "refund" ? (
+          <RefundPanel
+            onRefunded={async () => {
+              await Promise.all([loadLive(), loadInfo()]);
+            }}
+          />
         ) : (
           <IcePanel live={live} reload={loadLive} perMinute={info?.rink?.overtime_per_minute ?? 0} />
         )}
@@ -894,6 +907,191 @@ function IcePanel({
           );
         })}
       </section>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ refund
+
+/** How the staff give the money back; this page only records it. */
+function refundHow(r: RinkRefundTicket): string {
+  const rest = r.amount - r.cash_part;
+  const by =
+    r.payment_method === "cash"
+      ? `${mnt(r.amount)} бэлнээр өгнө`
+      : r.payment_method === "pos"
+        ? `${mnt(rest)}-г POS дээр буцаалт хийж өгнө`
+        : r.payment_method === "qpay"
+          ? `${mnt(rest)}-г QPay-ээр буцаана`
+          : `${mnt(rest)}-г киоскийн карт уншигчаар төлсөн, карт руу нь буцаана`;
+  return r.cash_part > 0 ? `${mnt(r.cash_part)} бэлнээр өгч, ${by}` : by;
+}
+
+const REFUND_PAY: Record<string, string> = { qpay: "QPay", card: "Карт", pos: "POS", cash: "Бэлэн мөнгө" };
+
+/** Refund one of today's tickets: type its number, check it is the right one, confirm. */
+function RefundPanel({ onRefunded }: { onRefunded: () => Promise<void> }) {
+  const [number, setNumber] = useState("");
+  const [found, setFound] = useState<RinkRefundTicket | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [done, setDone] = useState<RinkRefundTicket | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const reset = () => {
+    setNumber("");
+    setFound(null);
+    setAsking(false);
+    setDone(null);
+    setError("");
+  };
+
+  const find = async () => {
+    const n = Number(number);
+    if (busy || !n) return;
+    setBusy(true);
+    setError("");
+    setFound(null);
+    setAsking(false);
+    const res = await api.scanner.refundTicket(n);
+    setBusy(false);
+    if (!res.ok) {
+      return setError(
+        res.error === "not_found"
+          ? `Өнөөдөр ${number.padStart(3, "0")} дугаартай тасалбар зарагдаагүй байна.`
+          : errorText(res.error, res.status),
+      );
+    }
+    setFound(res.data);
+  };
+
+  const refund = async () => {
+    if (busy || !found) return;
+    setBusy(true);
+    setError("");
+    const res = await api.scanner.refund(found.ticket.code);
+    setBusy(false);
+    setAsking(false);
+    if (!res.ok) {
+      // No answer may still mean it was done: look it up again before paying out.
+      if (res.status === 0) setFound(null);
+      return setError(
+        res.status === 0
+          ? "Сүлжээ тасарлаа. Мөнгө өгөхөөсөө өмнө дугаараар нь дахин хайж, буцаагдсан эсэхийг шалгана уу."
+          : errorText(res.error, res.status),
+      );
+    }
+    setFound(null);
+    setDone(res.data);
+    await onRefunded();
+  };
+
+  if (done) {
+    return (
+      <div role="status" className="rounded-2xl border border-solid border-emerald-300 bg-emerald-50 p-5 flex flex-col items-center gap-2 text-center">
+        <span className="text-[15px] font-semibold text-emerald-800">Тасалбар буцаагдлаа</span>
+        <span className="text-[44px] font-black tabular-nums leading-none">{done.ticket.number}</span>
+        <span className="text-[24px] font-extrabold">{mnt(done.amount)}</span>
+        <p className="m-0 text-[15px] text-zinc-700">{refundHow(done)}.</p>
+        <p className="m-0 text-[14px] text-zinc-600">Размер {done.ticket.size} гутлыг буцааж авна уу.</p>
+        <button type="button" onClick={reset} className="mt-2 w-full rounded-xl bg-zinc-950 text-white border-0 cursor-pointer font-bold py-4 text-[16px] font-[inherit]">
+          Өөр тасалбар буцаах
+        </button>
+      </div>
+    );
+  }
+
+  const t = found?.ticket;
+  return (
+    <div className="flex flex-col gap-4">
+      <form
+        className="flex flex-col gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void find();
+        }}
+      >
+        <label htmlFor="refund-number" className="text-[14px] font-semibold text-zinc-600">
+          Өнөөдрийн тасалбарын дугаар
+        </label>
+        <div className="flex gap-2">
+          <input
+            id="refund-number"
+            value={number}
+            onChange={(e) => {
+              setNumber(e.target.value.replace(/\D+/g, "").slice(0, 4));
+              setFound(null);
+              setAsking(false);
+              setError("");
+            }}
+            inputMode="numeric"
+            autoComplete="off"
+            autoFocus
+            placeholder="007"
+            className="flex-1 min-w-0 rounded-xl bg-white border border-solid border-zinc-300 px-4 py-3 text-[24px] font-bold tabular-nums text-zinc-950 placeholder:text-zinc-400 font-[inherit]"
+          />
+          <button type="submit" disabled={busy || !Number(number)} className="shrink-0 rounded-xl bg-zinc-950 text-white border-0 cursor-pointer font-bold px-6 text-[16px] disabled:opacity-50 font-[inherit]">
+            {busy && !found ? "…" : "Хайх"}
+          </button>
+        </div>
+      </form>
+
+      {error && (
+        <div role="alert" className="rounded-xl bg-red-500 text-white px-4 py-3 text-[15px] font-medium">
+          {error}
+        </div>
+      )}
+
+      {found && t && (
+        <div className="rounded-2xl border border-solid border-zinc-200 p-4 flex flex-col gap-3">
+          <div className="flex items-center gap-4">
+            <span className="text-[44px] font-black tabular-nums leading-none">{t.number}</span>
+            <span className="flex-1 min-w-0 text-[15px]">
+              <span className="block font-semibold">
+                Размер {t.size} · {hoursLabel(t.duration_minutes)}
+              </span>
+              {found.phone && <span className="block tabular-nums text-zinc-600">{found.phone}</span>}
+            </span>
+            <span className="text-[22px] font-extrabold">{mnt(found.amount)}</span>
+          </div>
+          <p className="m-0 text-[14px] text-zinc-600">
+            {found.channel === "kiosk" ? "Киоскоос" : "Касс-аас"} {ubClock(found.paid_at)}-д авсан ·{" "}
+            {REFUND_PAY[found.payment_method ?? ""] ?? "—"}
+            {found.cash_part > 0 && " + Бэлэн"}
+            {t.ends_at && ` · ${ubClock(t.ends_at)}-д дуусна`}
+          </p>
+
+          {found.blocked ? (
+            <p role="alert" className="m-0 rounded-xl bg-amber-100 px-4 py-3 text-[15px] font-semibold text-amber-950">
+              {found.blocked === "refunded" && found.refunded_at
+                ? `Энэ тасалбарыг ${ubClock(found.refunded_at)}-д аль хэдийн буцаасан байна. Мөнгө дахин бүү өгөөрэй.`
+                : errorText(`refund_${found.blocked}`, 409)}
+            </p>
+          ) : !asking ? (
+            <button type="button" onClick={() => setAsking(true)} className="rounded-xl bg-red-600 text-white border-0 cursor-pointer font-bold py-4 text-[16px] font-[inherit]">
+              Тасалбар буцаах
+            </button>
+          ) : (
+            <div className="flex flex-col gap-2 rounded-xl bg-red-50 p-3">
+              <p className="m-0 text-center text-[15px]">
+                <strong className="block text-[17px]">
+                  {t.number} дугаартай тасалбарыг буцаах уу?
+                </strong>
+                <span className="block mt-1">{refundHow(found)}.</span>
+                <span className="block mt-1 text-[13.5px] text-zinc-600">
+                  Мөнгийг ажилтан өөрөө буцааж өгнө. Үүнийг болиулах боломжгүй.
+                </span>
+              </p>
+              <button type="button" disabled={busy} onClick={() => void refund()} className="rounded-xl bg-red-600 text-white border-0 cursor-pointer font-bold py-4 text-[16px] disabled:opacity-60 font-[inherit]">
+                {busy ? "Буцааж байна…" : "Тийм, буцаах"}
+              </button>
+              <button type="button" disabled={busy} onClick={() => setAsking(false)} className="rounded-xl bg-white border border-solid border-zinc-300 font-medium py-3 cursor-pointer font-[inherit]">
+                Болих
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

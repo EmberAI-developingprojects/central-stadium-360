@@ -17,6 +17,7 @@ import type {
   AdminRink,
   AdminRinkInput,
   AdminRinkLive,
+  AdminRinkRefund,
   AdminRinkSession,
   RinkPayKind,
 } from "@cs360/shared";
@@ -630,7 +631,65 @@ function SessionTable({
   );
 }
 
-type TabId = "now" | "done" | "settings";
+/** Tickets refunded at the Касс that day; none of this money is in the takings. */
+function RefundTable({ title, rows, filtered }: { title: string; rows: AdminRinkRefund[]; filtered: boolean }) {
+  return (
+    <section>
+      <h3 className="m-0 mb-2.5 text-[14px] font-semibold text-zinc-900">
+        {title}{" "}
+        <span className="text-zinc-400 font-normal">({rows.length})</span>
+      </h3>
+      {rows.length === 0 ? (
+        <div className={ADMIN_EMPTY_CLS}>
+          {filtered ? "Энэ төлбөрөөр авсан тасалбар алга." : "Энэ өдөр буцаасан тасалбар алга."}
+        </div>
+      ) : (
+        <div className={ADMIN_TABLE_WRAP_CLS}>
+          <table className={ADMIN_TABLE_CLS}>
+            <thead>
+              <tr>
+                <th>Дугаар</th>
+                <th>Гутал</th>
+                <th className="max-[640px]:hidden">Төлбөр</th>
+                <th className="max-[640px]:hidden">Зарсан</th>
+                <th>Буцаасан</th>
+                <th>Буцаасан дүн</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((s) => (
+                <tr key={s.code}>
+                  <td>
+                    <span className="block text-[16px] font-bold leading-tight tabular-nums text-zinc-900">
+                      {s.number ?? "—"}
+                    </span>
+                    <span className="block text-[12.5px] tabular-nums text-zinc-600">{s.phone ?? "—"}</span>
+                    <span className="hidden max-[640px]:block mt-1">
+                      <PayBadge method={s.payment_method} cash={s.cash_amount} />
+                    </span>
+                  </td>
+                  <td>{s.size}</td>
+                  <td className="max-[640px]:hidden">
+                    <PayBadge method={s.payment_method} cash={s.cash_amount} />
+                  </td>
+                  <td className="max-[640px]:hidden">
+                    <Scanned at={s.paid_at} by={s.started_by_name} none="Киоск" />
+                  </td>
+                  <td>
+                    <Scanned at={s.refunded_at} by={s.refunded_by_name} />
+                  </td>
+                  <td className="tabular-nums">{mnt(s.refund_amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+type TabId = "now" | "done" | "refunded" | "settings";
 
 const DAY_STEP_CLS =
   "h-10 w-10 grid place-items-center rounded-md border border-solid border-[#e4e4e7] bg-white text-zinc-600 cursor-pointer hover:border-zinc-300 hover:text-zinc-900 disabled:opacity-35 disabled:cursor-not-allowed max-[640px]:h-11 max-[640px]:w-11";
@@ -886,6 +945,11 @@ export default function Rink() {
               ),
               sub: `QPay ${mnt(live.totals.overtime_paid_qpay)} · POS ${mnt(live.totals.overtime_paid_pos ?? 0)} · Бэлэн ${mnt(live.totals.overtime_paid_cash)}`,
             },
+            {
+              label: "Буцаалт (орлогод ороогүй)",
+              value: mnt(live.totals.refunds?.amount ?? 0),
+              sub: `${live.totals.refunds?.count ?? 0} тасалбар`,
+            },
           ]}
         />
       )}
@@ -902,6 +966,7 @@ export default function Rink() {
                 "done",
                 `${isToday ? "Дууссан" : `${dayLabel} дууссан`}${live ? ` (${live.done_today.length})` : ""}`,
               ],
+              ["refunded", `Буцаасан${live ? ` (${live.refunded?.length ?? 0})` : ""}`],
               ["settings", "Тохиргоо"],
             ] as [TabId, string][]
           ).map(([id, label]) => (
@@ -961,6 +1026,17 @@ export default function Rink() {
             rows={byPay(live.done_today)}
             now={now}
             kind="done"
+            filtered={filtered}
+          />
+        </div>
+      )}
+
+      {rink && live && tab === "refunded" && (
+        <div className="flex flex-col gap-4">
+          <PayFilterBar value={pay} onChange={setPay} rows={live.refunded ?? []} />
+          <RefundTable
+            title={isToday ? "Өнөөдөр буцаасан" : `${dayLabel}-нд буцаасан`}
+            rows={(live.refunded ?? []).filter((r) => pay === "all" || r.payment_method === pay)}
             filtered={filtered}
           />
         </div>

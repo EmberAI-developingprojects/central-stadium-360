@@ -24,7 +24,7 @@ import type {
   VenueOrderItem,
   VenueTicketStatus,
 } from "@cs360/shared";
-import { getDb } from "../lib/db";
+import { getDb, type Db } from "../lib/db";
 import {
   requireUser,
   requireAdmin,
@@ -101,6 +101,16 @@ adminKiosk.get("/events", async (c) => {
   return c.json({ ok: true, data: events } as const);
 });
 
+/** Refunded rink tickets sold at the kiosk: taken off the kiosk's sales. */
+async function kioskRefunds(admin: Db) {
+  const { rows } = await admin.query<{ order_id: string; zone_id: string; refund_amount: number }>(
+    `SELECT t.order_id, t.zone_id, t.refund_amount
+       FROM public.venue_tickets t JOIN public.venue_orders o ON o.id = t.order_id
+      WHERE t.refunded_at IS NOT NULL AND o.channel = 'kiosk' AND o.status = 'paid'`,
+  );
+  return rows;
+}
+
 adminKiosk.get("/stats", async (c) => {
   const admin = getDb();
   if (!admin) {
@@ -119,7 +129,8 @@ adminKiosk.get("/stats", async (c) => {
   }
   const rows = (data ?? []) as { status: TicketStatus; total: number }[];
   const paid = rows.filter((r) => r.status === "paid");
-  const revenue = paid.reduce((s, r) => s + (Number(r.total) || 0), 0);
+  const refunded = (await kioskRefunds(admin)).reduce((s, r) => s + r.refund_amount, 0);
+  const revenue = paid.reduce((s, r) => s + (Number(r.total) || 0), 0) - refunded;
   const { count: ticketCount } = await admin
     .from("venue_tickets")
     .select("id", { count: "exact", head: true });
@@ -186,6 +197,12 @@ adminKiosk.get("/sell-through", async (c) => {
         agg.revenue += it.qty * it.unit_price;
         byZone.set(it.zone_id, agg);
       }
+    }
+    for (const r of await kioskRefunds(admin)) {
+      const agg = byZone.get(r.zone_id);
+      if (!agg) continue;
+      agg.sold -= 1;
+      agg.revenue -= r.refund_amount;
     }
   }
 
@@ -299,6 +316,13 @@ adminKiosk.get("/reconciliation", async (c) => {
     }
   }
 
+  const refundByOrder = new Map<string, number>();
+  for (const r of await kioskRefunds(admin)) {
+    refundByOrder.set(r.order_id, (refundByOrder.get(r.order_id) ?? 0) + r.refund_amount);
+    const n = ticketsByOrder.get(r.order_id);
+    if (n) ticketsByOrder.set(r.order_id, n - 1);
+  }
+
   const staffIds = [
     ...new Set(
       paid
@@ -350,11 +374,12 @@ adminKiosk.get("/reconciliation", async (c) => {
       };
       groups.set(key, row);
     }
+    const net = (Number(o.total) || 0) - (refundByOrder.get(o.id) ?? 0);
     row.orders += 1;
-    row.revenue += Number(o.total) || 0;
+    row.revenue += net;
     row.tickets += ticketsByOrder.get(o.id) ?? 0;
-    if (o.payment_method === "qpay") row.qpay += Number(o.total) || 0;
-    else if (o.payment_method === "card") row.card += Number(o.total) || 0;
+    if (o.payment_method === "qpay") row.qpay += net;
+    else if (o.payment_method === "card") row.card += net;
   }
 
   const kiosks = [...groups.values()].sort((a, b) => b.revenue - a.revenue);

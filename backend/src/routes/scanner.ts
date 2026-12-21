@@ -5,8 +5,10 @@ import {
   checkOvertimePayment,
   checkOvertimePaymentByTicketId,
   createOvertimeInvoice,
+  findRefundTicket,
   getRinkTicket,
   payOvertimeCash,
+  refundRinkTicket,
   rinkBoard,
   rinkCashierLive,
   returnRinkTicket,
@@ -125,6 +127,22 @@ scanner.get("/cashier/sales/:id", async (c) => {
 scanner.post("/cashier/sales/:id/cancel", async (c) =>
   reply(c, await cancelCashierSale(c.req.param("id"))),
 );
+
+// Refund one of today's tickets: look it up by its number, then confirm.
+scanner.get("/cashier/refund/:number", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const n = Number(c.req.param("number"));
+  if (!Number.isInteger(n) || n < 1 || n > 99_999) {
+    return c.json({ ok: false, error: "invalid_input" } as const, 400);
+  }
+  return reply(c, await findRefundTicket(n));
+});
+
+scanner.post("/cashier/refund", async (c) => {
+  const parsed = scanSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ ok: false, error: "invalid_input" } as const, 400);
+  return reply(c, await refundRinkTicket(parsed.data.code, c.get("user").id));
+});
 
 scanner.get("/board", async (c) => {
   c.header("Cache-Control", "no-store");

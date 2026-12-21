@@ -6,11 +6,14 @@ import type {
   AdminRinkExportRow,
   AdminRinkInput,
   AdminRinkLive,
+  AdminRinkRefund,
   AdminRinkSession,
   RinkBoard,
   RinkPayKind,
   RinkCashierLive,
   RinkOvertimeInvoice,
+  RinkRefundBlock,
+  RinkRefundTicket,
   RinkScanResult,
   RinkScanVerdict,
   RinkTicketView,
@@ -69,6 +72,13 @@ type TicketRow = {
   started_by_name: string | null;
   ended_by_name: string | null;
   settled_by_name: string | null;
+  order_id: string;
+  channel: string;
+  price: number;
+  refunded_at: string | null;
+  refund_amount: number;
+  refund_cash: number;
+  refunded_by_name: string | null;
   db_now: string;
 };
 
@@ -83,6 +93,16 @@ export const staffNameSql = (alias: string) =>
 const PAY_KIND_SQL = (o: string) =>
   `CASE WHEN ${o}.channel = 'cashier' AND ${o}.payment_method = 'card' THEN 'pos' ELSE ${o}.payment_method END`;
 
+/**
+ * What one ticket cost: its order line, matched by size and hours (a kiosk
+ * cart can hold one size for different hours), else by size.
+ */
+const TICKET_PRICE_SQL = `coalesce(
+  (SELECT (it->>'unit_price')::int FROM jsonb_array_elements(o.items) it
+    WHERE it->>'zone_id' = t.zone_id::text
+    ORDER BY ((it->>'hours')::int * 60 = t.duration_minutes) DESC NULLS LAST LIMIT 1),
+  (o.total / greatest(1, (SELECT count(*) FROM public.venue_tickets x WHERE x.order_id = o.id)))::int)`;
+
 const TICKET_SQL = `
   SELECT t.id, t.code, t.status, t.zone_id, t.day_no, o.payment_method, ${PAY_KIND_SQL("o")} AS pay_kind, o.cash_amount, t.started_at, t.ends_at, t.ended_at,
          t.overtime_minutes, t.overtime_amount, t.overtime_paid_via, t.overtime_paid_at,
@@ -96,6 +116,8 @@ const TICKET_SQL = `
          ${staffNameSql("us")} AS started_by_name,
          ${staffNameSql("ue")} AS ended_by_name,
          ${staffNameSql("up")} AS settled_by_name,
+         o.id AS order_id, o.channel, ${TICKET_PRICE_SQL} AS price,
+         t.refunded_at, t.refund_amount, t.refund_cash, ${staffNameSql("ur")} AS refunded_by_name,
          now() AS db_now
     FROM public.venue_tickets t
     JOIN public.venue_orders o ON o.id = t.order_id
@@ -103,7 +125,8 @@ const TICKET_SQL = `
     JOIN public.zones z ON z.id = t.zone_id
     LEFT JOIN public.users us ON us.id = t.started_by
     LEFT JOIN public.users ue ON ue.id = t.ended_by
-    LEFT JOIN public.users up ON up.id = t.overtime_settled_by`;
+    LEFT JOIN public.users up ON up.id = t.overtime_settled_by
+    LEFT JOIN public.users ur ON ur.id = t.refunded_by`;
 
 function iso(v: string | Date | null): string | null {
   if (v == null) return null;
@@ -396,6 +419,98 @@ async function endSession(
     const row = rows[0];
     if (row?.status === "done") await releasePair(c, row.zone_id);
     return row ?? null;
+  });
+}
+
+// ------------------------------------------------------------------ refund
+
+function refundBlock(t: TicketRow): RinkRefundBlock | null {
+  if (t.refunded_at) return "refunded";
+  if (t.status === "valid") return null;
+  if (t.status === "active") return new Date(t.ends_at!) > new Date(t.db_now) ? null : "time_over";
+  if (t.status === "void") return "void";
+  return "returned";
+}
+
+/** The cash in a mixed payment's ticket: its share by price; the order's last ticket takes what is left. */
+async function refundCashPart(q: Queryable, t: TicketRow): Promise<number> {
+  if (!(t.cash_amount > 0)) return 0;
+  const { rows } = await q.query<{ total: number; refunded: number; cash: number; others: number }>(
+    `SELECT o.total,
+            coalesce(sum(x.refund_amount), 0)::int AS refunded,
+            coalesce(sum(x.refund_cash), 0)::int AS cash,
+            (count(*) FILTER (WHERE x.id <> $2 AND x.refunded_at IS NULL))::int AS others
+       FROM public.venue_orders o JOIN public.venue_tickets x ON x.order_id = o.id
+      WHERE o.id = $1 GROUP BY o.total`,
+    [t.order_id, t.id],
+  );
+  const o = rows[0];
+  const left = t.cash_amount - o.cash;
+  if (o.others === 0) return left;
+  return Math.min(left, t.price, Math.round((left * t.price) / Math.max(1, o.total - o.refunded)));
+}
+
+async function toRefund(q: Queryable, t: TicketRow): Promise<RinkRefundTicket> {
+  return {
+    ticket: toView(t),
+    phone: t.buyer_phone,
+    channel: t.channel === "cashier" ? "cashier" : "kiosk",
+    payment_method: t.pay_kind,
+    amount: t.refunded_at ? t.refund_amount : t.price,
+    cash_part: t.refunded_at ? t.refund_cash : await refundCashPart(q, t),
+    paid_at: iso(t.paid_at),
+    blocked: refundBlock(t),
+    refunded_at: iso(t.refunded_at),
+  };
+}
+
+/** Today's ticket by its number, sold at the kiosk or the Касс. */
+export async function findRefundTicket(dayNo: number): Promise<VenueResult<RinkRefundTicket>> {
+  const d = db();
+  if (!d) return NO_DB;
+  const { rows } = await d.query<TicketRow>(
+    `${TICKET_SQL}
+      WHERE e.kind = 'rink' AND o.status = 'paid' AND t.day_no = $1
+        AND (o.paid_at AT TIME ZONE '${UB}')::date = (now() AT TIME ZONE '${UB}')::date
+      ORDER BY o.paid_at DESC LIMIT 1`,
+    [dayNo],
+  );
+  if (!rows[0]) return { ok: false, error: "not_found", status: 404 };
+  return { ok: true, data: await toRefund(d, rows[0]) };
+}
+
+/**
+ * Refunds one of today's tickets: void, off the board, its pair back on sale
+ * and its price out of the day's money. The money itself is handed back by the
+ * staff; nothing is sent to QPay or the POS from here.
+ */
+export async function refundRinkTicket(
+  rawCode: string,
+  staffId: string,
+): Promise<VenueResult<RinkRefundTicket>> {
+  const d = db();
+  if (!d) return NO_DB;
+  const code = normalizeCode(rawCode);
+  return d.transaction(async (c): Promise<VenueResult<RinkRefundTicket>> => {
+    // One refund of an order at a time, so mixed-payment shares add up.
+    await c.query(
+      `SELECT 1 FROM public.venue_orders WHERE id = (SELECT order_id FROM public.venue_tickets WHERE code = $1) FOR UPDATE`,
+      [code],
+    );
+    await c.query(`SELECT 1 FROM public.venue_tickets WHERE code = $1 FOR UPDATE`, [code]);
+    const t = await loadTicket(c, code);
+    if (!t || t.kind !== "rink" || !t.bought_today) return { ok: false, error: "not_found", status: 404 };
+    const blocked = refundBlock(t);
+    if (blocked) return { ok: false, error: `refund_${blocked}`, status: 409 };
+    const cash = await refundCashPart(c, t);
+    await c.query(
+      `UPDATE public.venue_tickets
+          SET status = 'void', refunded_at = now(), refunded_by = $2, refund_amount = $3, refund_cash = $4
+        WHERE id = $1`,
+      [t.id, staffId, t.price, cash],
+    );
+    await releasePair(c, t.zone_id);
+    return { ok: true, data: await toRefund(c, (await loadTicket(c, code))!) };
   });
 }
 
@@ -996,6 +1111,7 @@ export async function rinkLive(day?: string | null): Promise<VenueResult<AdminRi
       WHERE e.kind = 'rink'
         AND (t.status IN ('active', 'overdue')
              OR (t.status = 'done' AND (t.ended_at AT TIME ZONE '${UB}')::date = $1::date)
+             OR (t.refunded_at AT TIME ZONE '${UB}')::date = $1::date
              OR (t.status = 'valid' AND o.status = 'paid'
                  AND (o.paid_at AT TIME ZONE '${UB}')::date = (now() AT TIME ZONE '${UB}')::date))
       ORDER BY t.ends_at ASC NULLS LAST, t.day_no ASC NULLS LAST, t.code ASC`,
@@ -1017,9 +1133,15 @@ export async function rinkLive(day?: string | null): Promise<VenueResult<AdminRi
     `WITH o AS (
        SELECT o.id, ${PAY_KIND_SQL("o")} AS payment_method,
               -- Mixed payment: the cash part counts as cash, the rest as its method.
-              o.total - o.cash_amount AS total, o.cash_amount
+              -- Refunded tickets are left out the way they were paid.
+              o.total - o.cash_amount - r.other AS total, o.cash_amount - r.cash AS cash_amount
          FROM public.venue_orders o
          JOIN public.events e ON e.id = o.event_id
+         CROSS JOIN LATERAL (
+           SELECT coalesce(sum(x.refund_amount - x.refund_cash), 0)::int AS other,
+                  coalesce(sum(x.refund_cash), 0)::int AS cash
+             FROM public.venue_tickets x WHERE x.order_id = o.id
+         ) r
         WHERE e.kind = 'rink' AND o.status = 'paid'
           AND (o.paid_at AT TIME ZONE '${UB}')::date = $1::date
      ), t AS (
@@ -1058,6 +1180,17 @@ export async function rinkLive(day?: string | null): Promise<VenueResult<AdminRi
     .filter((r) => r.status === "done")
     .sort((a, b) => new Date(b.ended_at!).getTime() - new Date(a.ended_at!).getTime())
     .map(session);
+  const refunded = rows
+    .filter((r) => r.refunded_at != null)
+    .sort((a, b) => new Date(b.refunded_at!).getTime() - new Date(a.refunded_at!).getTime())
+    .map((r): AdminRinkRefund => ({
+      ...session(r),
+      // This ticket's share, not the whole sale's cash.
+      cash_amount: r.refund_cash,
+      refund_amount: r.refund_amount,
+      refunded_at: iso(r.refunded_at)!,
+      refunded_by_name: r.refunded_by_name,
+    }));
   const paid = (via: "qpay" | "cash" | "card") =>
     doneToday
       .filter((s) => s.overtime_paid_via === via)
@@ -1071,6 +1204,7 @@ export async function rinkLive(day?: string | null): Promise<VenueResult<AdminRi
       overdue,
       waiting,
       done_today: doneToday,
+      refunded,
       totals: {
         sold_today: totals[0].sold_today,
         sales: {
@@ -1084,6 +1218,7 @@ export async function rinkLive(day?: string | null): Promise<VenueResult<AdminRi
         overtime_paid_qpay: paid("qpay"),
         overtime_paid_cash: paid("cash"),
         overtime_paid_pos: paid("card"),
+        refunds: { count: refunded.length, amount: refunded.reduce((s, r) => s + r.refund_amount, 0) },
       },
     },
   };
@@ -1127,13 +1262,12 @@ export async function rinkExport(from: string, to: string): Promise<VenueResult<
     `SELECT to_char((o.paid_at AT TIME ZONE '${UB}')::date, 'YYYY-MM-DD') AS sale_day,
             o.paid_at, t.code, t.day_no, o.channel, z.name_mn AS size,
             coalesce(t.duration_minutes, e.rink_duration_minutes) AS duration_minutes,
-            coalesce(
-              (SELECT (it->>'unit_price')::int FROM jsonb_array_elements(o.items) it
-                WHERE it->>'zone_id' = t.zone_id::text LIMIT 1),
-              (o.total / greatest(1, (SELECT count(*) FROM public.venue_tickets x WHERE x.order_id = o.id)))::int
-            ) AS price,
+            ${TICKET_PRICE_SQL} AS price,
             ${PAY_KIND_SQL("o")} AS payment_method,
-            o.id AS order_id, o.total AS order_total, o.cash_amount,
+            o.id AS order_id,
+            -- Net of the tickets refunded from the order, which are not listed.
+            o.total - (SELECT coalesce(sum(x.refund_amount), 0) FROM public.venue_tickets x WHERE x.order_id = o.id)::int AS order_total,
+            o.cash_amount - (SELECT coalesce(sum(x.refund_cash), 0) FROM public.venue_tickets x WHERE x.order_id = o.id)::int AS cash_amount,
             ${staffNameSql("us")} AS sold_by_name,
             t.status, t.started_at, t.ended_at,
             ${staffNameSql("ue")} AS ended_by_name,
@@ -1149,6 +1283,13 @@ export async function rinkExport(from: string, to: string): Promise<VenueResult<
       WHERE e.kind = 'rink' AND o.status = 'paid' AND t.status <> 'void'
         AND (o.paid_at AT TIME ZONE '${UB}')::date BETWEEN $1::date AND $2::date
       ORDER BY o.paid_at ASC, t.day_no ASC NULLS LAST, t.code ASC`,
+    [from, to],
+  );
+  const { rows: refunds } = await d.query<TicketRow & { day: string }>(
+    `SELECT x.*, to_char((x.refunded_at AT TIME ZONE '${UB}')::date, 'YYYY-MM-DD') AS day
+       FROM (${TICKET_SQL} WHERE e.kind = 'rink' AND t.refunded_at IS NOT NULL
+               AND (t.refunded_at AT TIME ZONE '${UB}')::date BETWEEN $1::date AND $2::date) x
+      ORDER BY x.refunded_at ASC, x.code ASC`,
     [from, to],
   );
   // Mixed payment: share the order's cash part over its tickets by price,
@@ -1175,6 +1316,20 @@ export async function rinkExport(from: string, to: string): Promise<VenueResult<
     data: {
       from,
       to,
+      refunds: refunds.map((r) => ({
+        day: r.day,
+        paid_at: iso(r.paid_at),
+        refunded_at: iso(r.refunded_at)!,
+        code: r.code,
+        day_no: r.day_no,
+        channel: r.channel === "cashier" ? "cashier" : "kiosk",
+        size: r.size,
+        hours: r.duration_minutes == null ? null : Math.round((r.duration_minutes / 60) * 100) / 100,
+        amount: r.refund_amount,
+        payment_method: r.pay_kind ?? "card",
+        cash_part: r.refund_cash,
+        refunded_by_name: r.refunded_by_name,
+      })),
       rows: rows.map((r, i) => ({
         sale_day: r.sale_day,
         paid_at: iso(r.paid_at),

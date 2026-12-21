@@ -47,6 +47,7 @@ import type {
   RinkCashierInfo,
   RinkCashierLive,
   RinkCashierSale,
+  RinkRefundTicket,
   RinkCashierSaleInput,
   RinkScanResult,
   RinkTicketView,
@@ -242,6 +243,11 @@ export const api = {
         "POST",
         `/api/scanner/cashier/sales/${encodeURIComponent(id)}/cancel`,
       ),
+    /** Today's ticket by its number, to refund it. */
+    refundTicket: (number: number) =>
+      request<RinkRefundTicket>("GET", `/api/scanner/cashier/refund/${number}`),
+    refund: (code: string) =>
+      request<RinkRefundTicket>("POST", "/api/scanner/cashier/refund", { code }),
   },
 
   registerPhone: (input: {

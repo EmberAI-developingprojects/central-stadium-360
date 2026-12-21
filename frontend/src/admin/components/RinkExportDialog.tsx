@@ -83,7 +83,7 @@ export function RinkExportDialog({
       );
       return;
     }
-    if (res.data.rows.length === 0) {
+    if (res.data.rows.length === 0 && (res.data.refunds?.length ?? 0) === 0) {
       setBusy(false);
       setError(`${dotted(a)}${a === b ? "" : ` – ${dotted(b)}`} хугацаанд зарагдсан тасалбар алга.`);
       return;
