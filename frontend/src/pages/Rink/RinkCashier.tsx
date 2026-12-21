@@ -72,6 +72,8 @@ const MAX_QTY = 10;
 const DEFAULT_HOURS = 2;
 /** How long the paper waits for QPay's e-barimt; then the ticket prints without it. */
 const EBARIMT_WAIT_MS = 20_000;
+/** Then stop asking, so a page left open does not ask all day. */
+const EBARIMT_GIVE_UP_MS = 5 * 60_000;
 
 type Step =
   | { kind: "form" }
@@ -273,10 +275,12 @@ function SellPanel({
       if (alive && res.ok && res.data.ebarimt) setStep({ kind: "done", sale: res.data });
     }, 3000);
     const late = setTimeout(() => setEbarimtLate(ebarimtFor), EBARIMT_WAIT_MS);
+    const giveUp = setTimeout(() => clearInterval(timer), EBARIMT_GIVE_UP_MS);
     return () => {
       alive = false;
       clearInterval(timer);
       clearTimeout(late);
+      clearTimeout(giveUp);
     };
   }, [ebarimtFor]);
 
