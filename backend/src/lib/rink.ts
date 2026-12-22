@@ -8,6 +8,7 @@ import type {
   AdminRinkLive,
   AdminRinkRefund,
   AdminRinkSession,
+  PaymentMethod,
   RinkBoard,
   RinkPayKind,
   RinkCashierLive,
@@ -48,7 +49,7 @@ type TicketRow = {
   status: VenueTicketStatus;
   zone_id: string;
   day_no: number | null;
-  payment_method: "qpay" | "card" | "cash" | null;
+  payment_method: PaymentMethod | null;
   pay_kind: RinkPayKind | null;
   cash_amount: number;
   started_at: string | null;
@@ -1128,6 +1129,8 @@ export async function rinkLive(day?: string | null): Promise<VenueResult<AdminRi
     cash_amount: number;
     pos_count: number;
     pos_amount: number;
+    transfer_count: number;
+    transfer_amount: number;
     now: string;
   }>(
     `WITH o AS (
@@ -1153,6 +1156,8 @@ export async function rinkLive(day?: string | null): Promise<VenueResult<AdminRi
             (SELECT count(*) FROM t WHERE payment_method = 'card')::int AS card_count,
             (SELECT count(*) FROM t WHERE payment_method = 'cash')::int AS cash_count,
             (SELECT count(*) FROM t WHERE payment_method = 'pos')::int AS pos_count,
+            (SELECT count(*) FROM t WHERE payment_method = 'transfer')::int AS transfer_count,
+            (SELECT coalesce(sum(total), 0) FROM o WHERE payment_method = 'transfer')::int AS transfer_amount,
             (SELECT coalesce(sum(total), 0) FROM o WHERE payment_method = 'qpay')::int AS qpay_amount,
             (SELECT coalesce(sum(total), 0) FROM o WHERE payment_method = 'card')::int AS card_amount,
             ((SELECT coalesce(sum(total), 0) FROM o WHERE payment_method = 'cash')
@@ -1212,6 +1217,7 @@ export async function rinkLive(day?: string | null): Promise<VenueResult<AdminRi
           card: { count: totals[0].card_count, amount: totals[0].card_amount },
           cash: { count: totals[0].cash_count, amount: totals[0].cash_amount },
           pos: { count: totals[0].pos_count, amount: totals[0].pos_amount },
+          transfer: { count: totals[0].transfer_count, amount: totals[0].transfer_amount },
         },
         on_ice: active.length,
         overdue: overdue.length,

@@ -353,6 +353,7 @@ const PAY_LABEL: Record<RinkPayKind, string> = {
   card: "Карт",
   pos: "POS",
   cash: "Бэлэн",
+  transfer: "Дансаар",
 };
 
 /** Overtime by card is always taken on the Касс's POS. */
@@ -380,7 +381,7 @@ function PayFilterBar({
     >
       <span className="text-[13px] text-zinc-600 mr-1">Тасалбарын төлбөр:</span>
       <div className="inline-flex rounded-lg border border-[#e4e4e7] bg-zinc-50 p-0.5">
-        {(["all", "qpay", "card", "pos", "cash"] as PayFilter[]).map((v) => (
+        {(["all", "qpay", "card", "pos", "cash", "transfer"] as PayFilter[]).map((v) => (
           <button
             key={v}
             type="button"
@@ -406,7 +407,7 @@ function PayBadge({ method, cash = 0 }: { method: AdminRinkSession["payment_meth
   return (
     <span className="inline-flex flex-wrap gap-1">
       <span
-        className={`${ADMIN_BADGE_CLS} ${method === "qpay" ? "!bg-blue-50 !text-[#1A26A0]" : method === "cash" ? "!bg-emerald-50 !text-emerald-800" : method === "pos" ? "!bg-amber-50 !text-amber-800" : "!bg-zinc-100 !text-zinc-700"}`}
+        className={`${ADMIN_BADGE_CLS} ${method === "qpay" ? "!bg-blue-50 !text-[#1A26A0]" : method === "cash" ? "!bg-emerald-50 !text-emerald-800" : method === "pos" ? "!bg-amber-50 !text-amber-800" : method === "transfer" ? "!bg-violet-50 !text-violet-800" : "!bg-zinc-100 !text-zinc-700"}`}
       >
         {PAY_LABEL[method]}
       </span>
@@ -921,7 +922,7 @@ export default function Rink() {
               label: isToday ? "Өнөөдөр зарсан" : `${dayLabel}-нд зарсан`,
               value: String(live.totals.sold_today),
               sub: sales
-                ? `QPay ${sales.qpay.count} · Карт ${sales.card.count} · POS ${sales.pos?.count ?? 0} · Бэлэн ${sales.cash?.count ?? 0}`
+                ? `QPay ${sales.qpay.count} · Карт ${sales.card.count} · POS ${sales.pos?.count ?? 0} · Бэлэн ${sales.cash?.count ?? 0} · Дансаар ${sales.transfer?.count ?? 0}`
                 : undefined,
             },
             {
@@ -930,10 +931,11 @@ export default function Rink() {
                 (sales?.qpay.amount ?? 0) +
                   (sales?.card.amount ?? 0) +
                   (sales?.pos?.amount ?? 0) +
-                  (sales?.cash?.amount ?? 0),
+                  (sales?.cash?.amount ?? 0) +
+                  (sales?.transfer?.amount ?? 0),
               ),
               sub: sales
-                ? `QPay ${mnt(sales.qpay.amount)} · Карт ${mnt(sales.card.amount)} · POS ${mnt(sales.pos?.amount ?? 0)} · Бэлэн ${mnt(sales.cash?.amount ?? 0)}`
+                ? `QPay ${mnt(sales.qpay.amount)} · Карт ${mnt(sales.card.amount)} · POS ${mnt(sales.pos?.amount ?? 0)} · Бэлэн ${mnt(sales.cash?.amount ?? 0)} · Дансаар ${mnt(sales.transfer?.amount ?? 0)}`
                 : undefined,
             },
             {

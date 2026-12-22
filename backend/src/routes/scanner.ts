@@ -108,10 +108,10 @@ const saleSchema = z.object({
   zone_id: z.string().uuid(),
   hours: z.number().int().min(RINK_CASHIER_MIN_HOURS).max(RINK_CASHIER_MAX_HOURS),
   qty: z.number().int().min(1).max(RINK_CASHIER_MAX_QTY).optional(),
-  method: z.enum(["qpay", "card", "cash"]),
+  method: z.enum(["qpay", "card", "cash", "transfer"]),
   // Mixed payment: the cash part; the rest by POS (card) or QPay.
   cash_amount: z.number().int().positive().optional(),
-}).refine((v) => !v.cash_amount || v.method !== "cash", { message: "cash_amount_needs_pos_or_qpay" });
+}).refine((v) => !v.cash_amount || v.method === "card" || v.method === "qpay", { message: "cash_amount_needs_pos_or_qpay" });
 
 scanner.post("/cashier/sales", async (c) => {
   const parsed = saleSchema.safeParse(await c.req.json().catch(() => ({})));

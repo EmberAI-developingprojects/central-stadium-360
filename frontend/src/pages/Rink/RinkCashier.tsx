@@ -17,7 +17,7 @@ import { minutesLabel, minutesLeft, mnt, ubClock } from "./format";
 
 // Касс: rink staff sell skating time at the desk. Phone, skate size, hours,
 // then QPay (a QR on this screen), card (the stadium's own terminal, not
-// linked) or cash. The time starts as soon as it is paid; the customer gets
+// linked), cash or a bank transfer the staff have seen arrive. The time starts as soon as it is paid; the customer gets
 // their number here, by SMS, and on the LED board. "Мөсөн дээр" lists who is
 // skating; "Буцааж өгсөн" takes them off the board when the skates come back.
 // "Тасалбар буцаах" refunds one of today's tickets by its number.
@@ -26,6 +26,7 @@ const METHOD_LABEL: Record<PaymentMethod, string> = {
   qpay: "QPay",
   card: "POS",
   cash: "Бэлэн мөнгө",
+  transfer: "Дансаар",
 };
 
 const ERRORS: Record<string, string> = {
@@ -83,7 +84,7 @@ const EBARIMT_GIVE_UP_MS = 5 * 60_000;
 
 type Step =
   | { kind: "form" }
-  | { kind: "confirm"; method: "card" | "cash"; cash?: number }
+  | { kind: "confirm"; method: "card" | "cash" | "transfer"; cash?: number }
   /** Mixed payment: the cashier types the cash taken, then the rest goes on POS or QPay. */
   | { kind: "mixed" }
   | { kind: "qpay"; sale: RinkCashierSale }
@@ -532,6 +533,11 @@ function SellPanel({
               </>
             ) : step.method === "card" ? (
               "POS-оор төлсөн үү?"
+            ) : step.method === "transfer" ? (
+              <>
+                дансаар орсон уу?
+                <span className="block mt-1 text-[14px] text-zinc-600">Мөнгө дансанд орсныг шалгасны дараа батална уу.</span>
+              </>
             ) : (
               "бэлнээр хүлээн авсан уу?"
             )}
@@ -548,6 +554,8 @@ function SellPanel({
                 ? "Тийм, хоёуланг нь авсан"
                 : step.method === "card"
                   ? "Тийм, POS-оор төлсөн"
+                  : step.method === "transfer"
+                    ? "Тийм, дансанд орсон"
                   : "Тийм, хүлээн авсан"}
           </button>
           <button
@@ -609,11 +617,14 @@ function SellPanel({
       ) : (
         <div className="flex flex-col gap-2">
           <span className="text-[14px] font-semibold text-zinc-700">Төлбөр</span>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
             <PayButton label="QPay" disabled={!ready || busy} onClick={() => void sell("qpay")} busy={busy} />
             <PayButton label="POS" disabled={!ready || busy} onClick={() => setStep({ kind: "confirm", method: "card" })} />
             <PayButton label="Бэлэн мөнгө" disabled={!ready || busy} onClick={() => setStep({ kind: "confirm", method: "cash" })} />
-            <PayButton label="Холимог" disabled={!ready || busy} onClick={() => setStep({ kind: "mixed" })} />
+            <PayButton label="Дансаар" disabled={!ready || busy} onClick={() => setStep({ kind: "confirm", method: "transfer" })} />
+            <div className="grid max-sm:col-span-2">
+              <PayButton label="Холимог" disabled={!ready || busy} onClick={() => setStep({ kind: "mixed" })} />
+            </div>
           </div>
           {!ready && (
             <p className="m-0 text-[13px] text-zinc-500 text-center">
@@ -923,11 +934,13 @@ function refundHow(r: RinkRefundTicket): string {
         ? `${mnt(rest)}-г POS дээр буцаалт хийж өгнө`
         : r.payment_method === "qpay"
           ? `${mnt(rest)}-г QPay-ээр буцаана`
-          : `${mnt(rest)}-г киоскийн карт уншигчаар төлсөн, карт руу нь буцаана`;
+          : r.payment_method === "transfer"
+            ? `${mnt(rest)}-г данс руу нь шилжүүлнэ`
+            : `${mnt(rest)}-г киоскийн карт уншигчаар төлсөн, карт руу нь буцаана`;
   return r.cash_part > 0 ? `${mnt(r.cash_part)} бэлнээр өгч, ${by}` : by;
 }
 
-const REFUND_PAY: Record<string, string> = { qpay: "QPay", card: "Карт", pos: "POS", cash: "Бэлэн мөнгө" };
+const REFUND_PAY: Record<string, string> = { qpay: "QPay", card: "Карт", pos: "POS", cash: "Бэлэн мөнгө", transfer: "Дансаар" };
 
 /** Refund one of today's tickets: type its number, check it is the right one, confirm. */
 function RefundPanel({ onRefunded }: { onRefunded: () => Promise<void> }) {

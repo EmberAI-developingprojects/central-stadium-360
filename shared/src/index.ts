@@ -333,8 +333,8 @@ export interface PaymentStatus {
   paid_amount: number;
 }
 
-/** Cash is taken only at the rink cashier (Касс), never at the kiosk. */
-export type PaymentMethod = "qpay" | "card" | "cash";
+/** Cash and bank transfer ("Дансаар") are taken only at the rink cashier (Касс), never at the kiosk. */
+export type PaymentMethod = "qpay" | "card" | "cash" | "transfer";
 /**
  * How the admin groups rink money: a card paid at the Касс (or any overtime by
  * card, always taken by staff) is "pos", the cashier's own terminal; "card" is

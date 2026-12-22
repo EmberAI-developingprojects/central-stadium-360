@@ -159,7 +159,7 @@ async function saleView(
   };
 }
 
-/** One or more pairs of one size and time, under one phone. Card and cash are paid at once; QPay waits for the QR. */
+/** One or more pairs of one size and time, under one phone. Card, cash and bank transfer are paid at once; QPay waits for the QR. */
 export async function createCashierSale(
   input: RinkCashierSaleInput,
   staffId: string,

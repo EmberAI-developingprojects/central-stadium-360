@@ -2,7 +2,7 @@ import type { AdminRinkExport, AdminRinkExportRefund, AdminRinkExportRow, RinkPa
 import { buildXlsx, type XlsxCell, type XlsxSheet } from "./xlsx";
 
 /** "Карт" is the kiosk's card reader, "POS" the Касс's terminal. */
-const PAY: Record<RinkPayKind, string> = { qpay: "QPay", card: "Карт", pos: "POS", cash: "Бэлэн" };
+const PAY: Record<RinkPayKind, string> = { qpay: "QPay", card: "Карт", pos: "POS", cash: "Бэлэн", transfer: "Дансаар" };
 
 const STATUS: Partial<Record<VenueTicketStatus, string>> = {
   valid: "Эхлээгүй",
@@ -98,7 +98,7 @@ function staffTakings(rows: AdminRinkExportRow[]): Map<string, Map<string, Takin
     let d = days.get(day);
     if (!d) days.set(day, (d = new Map()));
     let t = d.get(name);
-    if (!t) d.set(name, (t = { name, tickets: 0, sales: 0, overtime: 0, by: { qpay: 0, card: 0, pos: 0, cash: 0 } }));
+    if (!t) d.set(name, (t = { name, tickets: 0, sales: 0, overtime: 0, by: { qpay: 0, card: 0, pos: 0, cash: 0, transfer: 0 } }));
     return t;
   };
   for (const r of rows) {
@@ -127,14 +127,14 @@ const byName = (a: Takings, b: Takings) => a.name.localeCompare(b.name, "mn");
 function staffSheet(rows: AdminRinkExportRow[]): XlsxSheet {
   const days = staffTakings(rows);
   const out: XlsxCell[][] = [];
-  const all = { tickets: 0, sales: 0, overtime: 0, by: { qpay: 0, card: 0, pos: 0, cash: 0 } as Record<RinkPayKind, number> };
+  const all = { tickets: 0, sales: 0, overtime: 0, by: { qpay: 0, card: 0, pos: 0, cash: 0, transfer: 0 } as Record<RinkPayKind, number> };
   for (const [day, people] of [...days.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     for (const t of [...people.values()].sort(byName)) {
-      out.push([ymd(day), t.name, t.tickets, t.sales, t.overtime, t.sales + t.overtime, t.by.qpay, t.by.pos, t.by.cash]);
+      out.push([ymd(day), t.name, t.tickets, t.sales, t.overtime, t.sales + t.overtime, t.by.qpay, t.by.pos, t.by.cash, t.by.transfer]);
       all.tickets += t.tickets;
       all.sales += t.sales;
       all.overtime += t.overtime;
-      for (const k of ["qpay", "pos", "cash"] as const) all.by[k] += t.by[k];
+      for (const k of ["qpay", "pos", "cash", "transfer"] as const) all.by[k] += t.by[k];
     }
   }
   return {
@@ -150,10 +150,11 @@ function staffSheet(rows: AdminRinkExportRow[]): XlsxSheet {
       { header: "QPay ₮", kind: "int", width: 12 },
       { header: "POS ₮", kind: "int", width: 12 },
       { header: "Бэлэн ₮", kind: "int", width: 12 },
+      { header: "Дансаар ₮", kind: "int", width: 12 },
     ],
     rows: out,
     footer: out.length
-      ? ["Нийт", null, all.tickets, all.sales, all.overtime, all.sales + all.overtime, all.by.qpay, all.by.pos, all.by.cash]
+      ? ["Нийт", null, all.tickets, all.sales, all.overtime, all.sales + all.overtime, all.by.qpay, all.by.pos, all.by.cash, all.by.transfer]
       : undefined,
   };
 }
@@ -204,7 +205,7 @@ function summarySheet(rows: AdminRinkExportRow[], refunds: AdminRinkExportRefund
     return people.length ? people.map((t) => `${t.name} ${mntText(t.sales + t.overtime)}`).join(", ") : null;
   };
   type Day = { count: number; kiosk: number; cashier: number; tickets: number; overtime: number; by: Record<RinkPayKind, number>; refunds: number; refunded: number };
-  const none = (): Day => ({ count: 0, kiosk: 0, cashier: 0, tickets: 0, overtime: 0, by: { qpay: 0, card: 0, pos: 0, cash: 0 }, refunds: 0, refunded: 0 });
+  const none = (): Day => ({ count: 0, kiosk: 0, cashier: 0, tickets: 0, overtime: 0, by: { qpay: 0, card: 0, pos: 0, cash: 0, transfer: 0 }, refunds: 0, refunded: 0 });
   const days = new Map<string, Day>();
   const get = (day: string): Day => {
     let d = days.get(day);
@@ -239,6 +240,7 @@ function summarySheet(rows: AdminRinkExportRow[], refunds: AdminRinkExportRefund
     d.by.card,
     d.by.pos,
     d.by.cash,
+    d.by.transfer,
     d.refunds,
     d.refunded,
   ];
@@ -249,7 +251,7 @@ function summarySheet(rows: AdminRinkExportRow[], refunds: AdminRinkExportRefund
       cashier: a.cashier + d.cashier,
       tickets: a.tickets + d.tickets,
       overtime: a.overtime + d.overtime,
-      by: { qpay: a.by.qpay + d.by.qpay, card: a.by.card + d.by.card, pos: a.by.pos + d.by.pos, cash: a.by.cash + d.by.cash },
+      by: { qpay: a.by.qpay + d.by.qpay, card: a.by.card + d.by.card, pos: a.by.pos + d.by.pos, cash: a.by.cash + d.by.cash, transfer: a.by.transfer + d.by.transfer },
       refunds: a.refunds + d.refunds,
       refunded: a.refunded + d.refunded,
     }),
@@ -269,6 +271,7 @@ function summarySheet(rows: AdminRinkExportRow[], refunds: AdminRinkExportRefund
       { header: "Карт (киоск) ₮", kind: "int", width: 12 },
       { header: "POS ₮", kind: "int", width: 12 },
       { header: "Бэлэн ₮", kind: "int", width: 12 },
+      { header: "Дансаар ₮", kind: "int", width: 12 },
       { header: "Буцаасан тасалбар", kind: "int", width: 10 },
       { header: "Буцаалт ₮ (орлогод ороогүй)", kind: "int", width: 15 },
       { header: "Кассын ажилтан (авсан дүн)", kind: "text", width: 40 },

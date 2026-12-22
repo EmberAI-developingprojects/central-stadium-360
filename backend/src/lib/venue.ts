@@ -129,8 +129,8 @@ export async function createKioskOrder(
   if (!isRink && (opts.hours || items.some((i) => i.hours))) {
     return { ok: false, error: "invalid_input", status: 400 };
   }
-  // Cash is taken by the cashier only.
-  if (input.method === "cash" && opts.channel !== "cashier") {
+  // Cash and bank transfers are taken by the cashier only.
+  if ((input.method === "cash" || input.method === "transfer") && opts.channel !== "cashier") {
     return { ok: false, error: "invalid_input", status: 400 };
   }
 
@@ -178,7 +178,7 @@ export async function createKioskOrder(
   const cashAmount = opts.cashAmount ?? 0;
   if (
     cashAmount !== 0 &&
-    (opts.channel !== "cashier" || input.method === "cash" || !Number.isInteger(cashAmount) || cashAmount < 1 || cashAmount >= total)
+    (opts.channel !== "cashier" || input.method === "cash" || input.method === "transfer" || !Number.isInteger(cashAmount) || cashAmount < 1 || cashAmount >= total)
   ) {
     await releaseItems(reserved);
     return { ok: false, error: "invalid_cash_amount", status: 400 };
@@ -205,7 +205,7 @@ export async function createKioskOrder(
     return { ok: false, error: "order_insert_failed", status: 500 };
   }
 
-  if (input.method === "card" || input.method === "cash") {
+  if (input.method !== "qpay") {
     return { ok: true, data: { order_id: orderId, reference: orderId, total } };
   }
 

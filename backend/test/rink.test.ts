@@ -1657,6 +1657,36 @@ describe("cashier", () => {
     }
   });
 
+  it("takes a bank transfer: paid at once, counted apart, never mixed with cash or sold at the kiosk", async () => {
+    const rink = await cashierRink();
+    const zone = zoneOf(rink, "38");
+    const live = async () => (await call(app, "GET", "/admin/rink/live", { token: admin.token })).json.data.totals;
+    const before = await live();
+    const res = await sell({ phone: "88335599", zone_id: zone, hours: 2, qty: 2, method: "transfer" });
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    const s = res.json.data;
+    assert.deepEqual([s.status, s.method, s.amount, s.qr_text, s.ebarimt], ["paid", "transfer", 30000, null, null]);
+    assert.ok(s.tickets.every((t: { number: string; status: string }) => t.number && t.status === "active"));
+    const after = await live();
+    assert.deepEqual(after.sales.transfer, { count: before.sales.transfer.count + 2, amount: before.sales.transfer.amount + 30000 });
+    for (const k of ["qpay", "card", "pos", "cash"]) assert.deepEqual(after.sales[k], before.sales[k], k);
+
+    // Refunded: shown as a transfer, and out of the day's money.
+    const found = await call(app, "GET", `/scanner/cashier/refund/${Number(s.ticket.number)}`, { token: scanner.token });
+    assert.deepEqual([found.json.data.payment_method, found.json.data.amount], ["transfer", 15000]);
+    await call(app, "POST", "/scanner/cashier/refund", { token: scanner.token, body: { code: s.ticket.code } });
+    assert.equal((await live()).sales.transfer.amount, before.sales.transfer.amount + 15000);
+
+    const sold = await zoneSold(zone);
+    assert.equal((await sell({ phone: "88335599", zone_id: zone, hours: 2, method: "transfer", cash_amount: 5000 })).status, 400);
+    const kiosk = await call(app, "POST", "/kiosk/orders", {
+      kiosk: true,
+      body: { event_id: rink.id, items: [{ zone_id: zone, qty: 1 }], method: "transfer", buyer_phone: "99112234" },
+    });
+    assert.equal(kiosk.status, 400);
+    assert.equal(await zoneSold(zone), sold);
+  });
+
   describe("refund by the day's number", () => {
     const find = (n: string | number, token = scanner.token) =>
       call(app, "GET", `/scanner/cashier/refund/${Number(n)}`, { token });
