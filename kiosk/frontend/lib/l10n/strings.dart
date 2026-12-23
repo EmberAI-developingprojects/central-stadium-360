@@ -113,7 +113,25 @@ class S {
   String hoursLabel(int h) => _t('$h цаг', '$h h');
   /// "Размер 38 · 3 цаг × 2"
   String rinkItemLabel(OrderItem i) =>
-      '${sizeLabel(i.zone.nameMn)} · ${hoursLabel(i.hours ?? 0)}${i.qty > 1 ? ' × ${i.qty}' : ''}';
+      '${sizeLabel(i.zone.nameMn)} · ${i.package != null ? packageName(i.package!) : hoursLabel(i.hours ?? 0)}${i.qty > 1 ? ' × ${i.qty}' : ''}';
+  /// "Чарга 1 цаг + Конки 2 цаг"
+  String packageName(RinkPackage p) => _t('Чарга ${p.sledHours} цаг + Конки ${p.skateHours} цаг',
+      'Sled ${p.sledHours} h + Skates ${p.skateHours} h');
+  String get chooseRinkKind => _t('Тасалбараа сонгоно уу', 'Choose your ticket');
+  String get skatesOnly => _t('Зөвхөн конки', 'Skates only');
+  String get perPerson => _t('/ 1 хүн', '/ person');
+  String get packageStarts => _t('Цаг тань тасалбараа уншуулахад эхэлнэ', 'Your time starts when your ticket is scanned');
+  /// The steps, in order, on the package pop-up and the paid screen.
+  List<String> packageSteps(RinkPackage p) => [
+        _t('Чарга авахдаа тасалбараа уншуулна. ${p.sledHours} цаг эхэлнэ.',
+            'Scan your ticket when you take the sled. ${p.sledHours} h starts.'),
+        _t('Мөсөн гулгуур дээр очоод дахин уншуулна. ${p.skateHours} цаг эхэлнэ.',
+            'Scan it again at the ice rink. ${p.skateHours} h starts.'),
+        _t('Тасалбар зөвхөн өнөөдөр хүчинтэй.', 'The ticket is valid today only.'),
+      ];
+  String get packageNumberHint => _t(
+      'Чарга авахдаа, мөсөн гулгуур дээр очиходоо энэ QR-ийг уншуулахад цаг тань эхэлнэ. Зөвхөн өнөөдөр хүчинтэй.',
+      'Scan this QR when you take the sled and again at the ice rink: your time starts then. Valid today only.');
   String get chooseHours => _t('Хэдэн цаг гулгах вэ?', 'How many hours?');
   String get addToCart => _t('Сагслах', 'Add to cart');
   String get addToCartHint =>

@@ -9,7 +9,10 @@ import 'package:stadium_kiosk/models/ticket_order.dart';
 import 'package:stadium_kiosk/screens/event_detail_screen.dart';
 import 'package:stadium_kiosk/screens/rink_phone_screen.dart';
 
-Map<String, dynamic> _json({String? kind, int? duration}) => {
+const _pkg = {'price': 20000, 'sled_hours': 1, 'skate_hours': 2};
+
+Map<String, dynamic> _json({String? kind, int? duration, Object? package}) => {
+      if (package != null) 'rink_package': package,
       'id': 'e1',
       'title': 'Мөсөн гулгуур',
       'description': null,
@@ -139,6 +142,84 @@ void main() {
     final phone = tester.widget<RinkPhoneScreen>(find.byType(RinkPhoneScreen));
     expect(phone.order.items.map((i) => (i.qty, i.hours)), [(1, 3), (1, 1), (1, 2)]);
     expect(phone.order.total, 22500 + 7500 + 15000);
+  });
+
+  test('a package comes from the backend; none from an older one or a match', () {
+    final p = Event.fromJson(_json(kind: 'rink', duration: 120, package: _pkg)).rinkPackage!;
+    expect((p.price, p.sledHours, p.skateHours), (20000, 1, 2));
+    expect(Event.fromJson(_json(kind: 'rink', duration: 120)).rinkPackage, isNull);
+    expect(RinkPackage.fromJson({'price': 0, 'sled_hours': 1, 'skate_hours': 2}), isNull);
+  });
+
+  testWidgets('the package is picked next to plain hours and keeps its own cart line', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final e = Event.fromJson(_json(kind: 'rink', duration: 120, package: _pkg));
+    await tester.pumpWidget(MaterialApp(home: AppLang(child: EventDetailScreen(event: e))));
+    await tester.pump();
+    expect(find.text('Зөвхөн конки'), findsOneWidget);
+    expect(find.text('Цаг тань худалдан авмагц эхэлнэ'), findsOneWidget);
+
+    Future<void> open() async {
+      await tester.tap(find.text('Размер 38'));
+      await tester.pump();
+      await tester.tap(find.text('Төлбөр рүү шилжих'));
+      await tester.pumpAndSettle();
+    }
+
+    // Plain 2 hours first, in the cart.
+    await open();
+    await tester.tap(find.text('Сагслах'));
+    await tester.pumpAndSettle();
+
+    // Then the package, twice: no hours to pick, one line of two.
+    await tester.tap(find.text('Чарга 1 цаг + Конки 2 цаг'));
+    await tester.pumpAndSettle();
+    expect(find.text('Цаг тань худалдан авмагц эхэлнэ'), findsNothing);
+    expect(find.text('Цаг тань тасалбараа уншуулахад эхэлнэ'), findsOneWidget);
+    expect(find.text('20,000₮'), findsOneWidget, reason: 'the size shows the package price');
+    for (var n = 0; n < 2; n++) {
+      await open();
+      expect(find.text('Хэдэн цаг гулгах вэ?'), findsNothing);
+      expect(find.text('Тасалбар зөвхөн өнөөдөр хүчинтэй.'), findsOneWidget);
+      await tester.tap(find.text('Сагслах'));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Размер 38 · 2 цаг'), findsOneWidget);
+    expect(find.text('Размер 38 · Чарга 1 цаг + Конки 2 цаг × 2'), findsOneWidget);
+
+    await tester.tap(find.text('Төлбөр рүү шилжих'));
+    await tester.pumpAndSettle();
+    final order = tester.widget<RinkPhoneScreen>(find.byType(RinkPhoneScreen)).order;
+    expect(order.items.map((i) => (i.qty, i.hours, i.package != null)), [(1, 2, false), (2, 2, true)]);
+    expect(order.total, 15000 + 2 * 20000);
+    expect(order.copyWith(buyerPhone: '99112234').total, order.total);
+  });
+
+  testWidgets('a paid package says when the time starts, not that it is running', (tester) async {
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final e = Event.fromJson(_json(kind: 'rink', duration: 120, package: _pkg));
+    final order = TicketOrder.cart(
+        event: e, items: [OrderItem(zone: e.zones.single, qty: 1, hours: 2, package: e.rinkPackage)]);
+    final result = KioskOrderStatus.fromJson({
+      'order_id': 'o1',
+      'reference': 'R1',
+      'status': 'paid',
+      'total': 20000,
+      'tickets': [
+        {'code': 'NS-ABC', 'zone_name_mn': '38', 'zone_name_en': 'Size 38', 'number': '043', 'package': true},
+      ],
+    });
+    await tester.pumpWidget(MaterialApp(home: AppLang(child: ConfirmationScreen(order: order, result: result))));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('043'), findsOneWidget);
+    expect(find.text(S(Lang.mn).packageNumberHint), findsOneWidget);
+    expect(find.text(S(Lang.mn).rinkNumberHint), findsNothing);
+    expect(find.textContaining('-д дуусна'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
   });
 
   group('strings', () {

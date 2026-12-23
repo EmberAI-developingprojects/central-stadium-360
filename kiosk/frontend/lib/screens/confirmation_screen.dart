@@ -233,8 +233,11 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
           ),
           const SizedBox(height: 24),
           Text(order.event.title, style: KioskText.h1),
-          const SizedBox(height: 10),
-          Text(s.eventWhen(order.event), style: KioskText.body.copyWith(fontSize: 17)),
+          // "1–8 hours, you choose" would be wrong next to a package's set hours.
+          if (order.items.every((i) => i.package == null)) ...[
+            const SizedBox(height: 10),
+            Text(s.eventWhen(order.event), style: KioskText.body.copyWith(fontSize: 17)),
+          ],
           const SizedBox(height: 16),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -423,9 +426,11 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
                 style: KioskText.title.copyWith(fontSize: 30, fontWeight: FontWeight.w700)),
           ],
           const SizedBox(height: 6),
-          Text(s.rinkNumberHint,
+          Text(t.package ? s.packageNumberHint : s.rinkNumberHint,
               textAlign: TextAlign.center,
-              style: KioskText.body.copyWith(fontSize: 15, color: AppColors.muted)),
+              style: t.package
+                  ? KioskText.title.copyWith(fontSize: 20, fontWeight: FontWeight.w600)
+                  : KioskText.body.copyWith(fontSize: 15, color: AppColors.muted)),
           const SizedBox(height: 18),
         ],
         Center(child: QrView(data: t.code, size: 240)),

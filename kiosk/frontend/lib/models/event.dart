@@ -27,6 +27,9 @@ class Event {
   /// Rink only: minutes of skating, counted from the first scan at the rink.
   final int? rinkDurationMinutes;
 
+  /// Rink only: the sled + skating package, when it is on sale.
+  final RinkPackage? rinkPackage;
+
   const Event({
     required this.id,
     required this.title,
@@ -42,6 +45,7 @@ class Event {
     required this.zones,
     this.kind = 'event',
     this.rinkDurationMinutes,
+    this.rinkPackage,
   });
 
   bool get isRink => kind == 'rink';
@@ -74,6 +78,7 @@ class Event {
       zones: zones,
       kind: (j['kind'] as String?) ?? 'event',
       rinkDurationMinutes: (j['rink_duration_minutes'] as num?)?.toInt(),
+      rinkPackage: RinkPackage.fromJson(j['rink_package']),
     );
   }
 

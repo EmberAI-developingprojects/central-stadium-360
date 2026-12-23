@@ -88,13 +88,18 @@ class _PaymentScreenState extends State<PaymentScreen> {
   }
 
   List<OrderLine> get _items => [
-        for (final i in widget.order.items) (zoneId: i.zone.id, qty: i.qty, hours: i.hours),
+        for (final i in widget.order.items) 
+          (zoneId: i.zone.id, qty: i.qty, hours: i.hours, package: i.package != null),
       ];
 
   List<Map<String, Object>> get _receiptLines => [
         for (final i in widget.order.items)
           {
-            'name': i.hours == null ? i.zone.nameEn : '${i.zone.nameEn}, ${i.hours} h',
+            'name': i.package != null
+                ? '${i.zone.nameEn}, sled ${i.package!.sledHours} h + skates ${i.package!.skateHours} h'
+                : i.hours == null
+                    ? i.zone.nameEn
+                    : '${i.zone.nameEn}, ${i.hours} h',
             'qty': i.qty,
             'unitPrice': i.unitPrice,
           },

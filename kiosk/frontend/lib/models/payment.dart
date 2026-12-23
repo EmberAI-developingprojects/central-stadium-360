@@ -93,12 +93,16 @@ class KioskTicket {
 
   /// Ice rink: when the skating time ends (it starts at purchase).
   final DateTime? endsAt;
+
+  /// Ice rink: the sled + skating package; its time starts when scanned.
+  final bool package;
   const KioskTicket({
     required this.code,
     required this.zoneNameMn,
     required this.zoneNameEn,
     this.number,
     this.endsAt,
+    this.package = false,
   });
   factory KioskTicket.fromJson(Map<String, dynamic> j) => KioskTicket(
         code: (j['code'] ?? '') as String,
@@ -106,6 +110,7 @@ class KioskTicket {
         zoneNameEn: (j['zone_name_en'] ?? '') as String,
         number: j['number'] is String && (j['number'] as String).isNotEmpty ? j['number'] as String : null,
         endsAt: j['ends_at'] is String ? DateTime.tryParse(j['ends_at'] as String) : null,
+        package: j['package'] == true,
       );
 
   /// [endsAt] as HH:MM in Ulaanbaatar (UTC+8, no daylight saving), whatever

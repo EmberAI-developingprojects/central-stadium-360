@@ -19,6 +19,23 @@ int rinkHoursPrice(int price, int hours, int? setMinutes) {
   return (price * hours * 60 / minutes).round();
 }
 
+/// Ice rink: the sled + skating package, one price for any size. Neither half
+/// starts at purchase: the sled's when it is handed out, the skating's when the
+/// ticket is scanned at the rink. Sent by the backend; null when not on sale.
+class RinkPackage {
+  final int price;
+  final int sledHours;
+  final int skateHours;
+  const RinkPackage({required this.price, required this.sledHours, required this.skateHours});
+
+  static RinkPackage? fromJson(Object? j) {
+    if (j is! Map<String, dynamic>) return null;
+    int n(String key) => (j[key] as num?)?.toInt() ?? 0;
+    final p = RinkPackage(price: n('price'), sledHours: n('sled_hours'), skateHours: n('skate_hours'));
+    return p.price > 0 && p.sledHours > 0 && p.skateHours > 0 ? p : null;
+  }
+}
+
 /// One line of an order: a zone (a skate size at the rink), how many, and at
 /// the rink the hours bought, for which the size's price is per hour.
 class OrderItem {
@@ -31,9 +48,24 @@ class OrderItem {
   /// Rink: the time the size's price is for (the rink's set time).
   final int? setMinutes;
 
-  const OrderItem({required this.zone, required this.qty, this.hours, this.setMinutes});
+  /// Rink: these tickets are the sled + skating package, at its own price.
+  final RinkPackage? package;
 
-  int get unitPrice => hours == null ? zone.price : rinkHoursPrice(zone.price, hours!, setMinutes);
+  const OrderItem({required this.zone, required this.qty, this.hours, this.setMinutes, this.package});
+
+  int get unitPrice => package != null
+      ? package!.price
+      : hours == null
+          ? zone.price
+          : rinkHoursPrice(zone.price, hours!, setMinutes);
+
+  /// Would [o] sit on the same cart line (same size, hours and kind)?
+  bool sameLine(OrderItem o) =>
+      zone.id == o.zone.id && hours == o.hours && (package == null) == (o.package == null);
+
+  OrderItem plus(int more) =>
+      OrderItem(zone: zone, qty: qty + more, hours: hours, setMinutes: setMinutes, package: package);
+
   int get total => unitPrice * qty;
 }
 

@@ -18,6 +18,9 @@ class ZoneTile extends StatelessWidget {
 
   /// Shown small after the price, e.g. "/ цаг" at the rink.
   final String? priceSuffix;
+
+  /// Shown instead of the zone's price (the rink package has its own).
+  final int? price;
   const ZoneTile({
     super.key,
     required this.zone,
@@ -25,6 +28,7 @@ class ZoneTile extends StatelessWidget {
     required this.onTap,
     this.title,
     this.priceSuffix,
+    this.price,
   });
 
   @override
@@ -71,7 +75,7 @@ class ZoneTile extends StatelessWidget {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Text(formatMnt(zone.price), style: KioskText.price),
+                      Text(formatMnt(price ?? zone.price), style: KioskText.price),
                       if (priceSuffix != null)
                         Text(priceSuffix!,
                             style: KioskText.body.copyWith(fontSize: 16, color: AppColors.textSoft)),

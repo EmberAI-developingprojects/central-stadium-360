@@ -32,6 +32,10 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
   /// Rink: tickets put in the cart (size, how many, hours), paid together.
   final List<OrderItem> _cart = [];
 
+  /// Rink: the buyer is picking the sled + skating package, not plain hours.
+  bool _wantPackage = false;
+  RinkPackage? get _package => _wantPackage ? widget.event.rinkPackage : null;
+
   bool get _isRink => widget.event.isRink;
   int? get _setMinutes => widget.event.rinkDurationMinutes;
   int get _cartTotal => _cart.fold(0, (s, i) => s + i.total);
@@ -60,16 +64,18 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => PaymentScreen(order: order)));
   }
 
-  /// Rink: the hours pop-up. "Сагслах" keeps the buyer here to add another
+  /// Rink: the hours pop-up (for a package, how it works). "Сагслах" keeps the buyer here to add another
   /// size or time; "Төлбөр рүү шилжих" goes on with the whole cart.
   Future<void> _askHours() async {
     final zone = _selected!;
     final qty = _qty;
+    final package = _package;
     final res = await showDialog<({int hours, bool pay})>(
       context: context,
       builder: (_) => _HoursDialog(
         zone: zone,
         setMinutes: _setMinutes,
+        package: package,
         qty: qty,
         cartCount: _cartCount,
         cartTotal: _cartTotal,
@@ -77,12 +83,12 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
     );
     if (res == null || !mounted) return;
     setState(() {
-      final at = _cart.indexWhere((i) => i.zone.id == zone.id && i.hours == res.hours);
+      final item = OrderItem(zone: zone, qty: qty, hours: res.hours, setMinutes: _setMinutes, package: package);
+      final at = _cart.indexWhere(item.sameLine);
       if (at >= 0) {
-        final old = _cart[at];
-        _cart[at] = OrderItem(zone: zone, qty: old.qty + qty, hours: res.hours, setMinutes: _setMinutes);
+        _cart[at] = _cart[at].plus(qty);
       } else {
-        _cart.add(OrderItem(zone: zone, qty: qty, hours: res.hours, setMinutes: _setMinutes));
+        _cart.add(item);
       }
       _selected = null;
       _qty = 1;
@@ -128,9 +134,11 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
                   Text(event.title, style: KioskText.display),
                   const SizedBox(height: 24),
                   if (event.isRink) ...[
-                    _infoRow(Icons.timer_outlined, s.rinkHoursRange),
+                    _infoRow(Icons.timer_outlined,
+                        _package != null ? s.packageName(_package!) : s.rinkHoursRange),
                     const SizedBox(height: 14),
-                    _infoRow(Icons.play_circle_outline_rounded, s.rinkStartsAtPurchase),
+                    _infoRow(Icons.play_circle_outline_rounded,
+                        _package != null ? s.packageStarts : s.rinkStartsAtPurchase),
                     const SizedBox(height: 14),
                     _infoRow(Icons.info_outline_rounded, s.rinkOvertimeNote),
                   ] else ...[
@@ -141,6 +149,12 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
                   const SizedBox(height: 22),
                   Text(event.description(lang), style: KioskText.body),
                   const SizedBox(height: 40),
+                  if (event.rinkPackage != null) ...[
+                    Text(s.chooseRinkKind, style: KioskText.h1),
+                    const SizedBox(height: 22),
+                    _kindPicker(event.rinkPackage!),
+                    const SizedBox(height: 40),
+                  ],
                   // Zones
                   Text(event.isRink ? s.chooseSize : s.chooseZone, style: KioskText.h1),
                   const SizedBox(height: 8),
@@ -152,7 +166,8 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
                         child: ZoneTile(
                           zone: z,
                           title: event.isRink ? s.sizeLabel(z.nameMn) : null,
-                          priceSuffix: event.isRink ? s.pricePer(event.rinkDurationMinutes ?? 60) : null,
+                          priceSuffix: event.isRink ? (_package != null ? s.perPerson : s.pricePer(event.rinkDurationMinutes ?? 60)) : null,
+                          price: _package?.price,
                           selected: _selected?.id == z.id,
                           onTap: () {
                             // Every pair of this size is already in the cart.
@@ -170,6 +185,73 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
           ),
           _checkoutBar(),
         ],
+      ),
+    );
+  }
+
+  /// Rink: plain skating by the hour, or the sled + skating package.
+  Widget _kindPicker(RinkPackage p) {
+    final s = S.of(context);
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: _kindCard(
+              icon: Icons.ice_skating_rounded,
+              title: s.skatesOnly,
+              detail: s.rinkHoursRange,
+              on: !_wantPackage,
+              onTap: () => setState(() => _wantPackage = false),
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: _kindCard(
+              icon: Icons.sledding_rounded,
+              title: s.packageName(p),
+              detail: '${formatMnt(p.price)} ${s.perPerson}',
+              on: _wantPackage,
+              onTap: () => setState(() => _wantPackage = true),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _kindCard({
+    required IconData icon,
+    required String title,
+    required String detail,
+    required bool on,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: on ? AppColors.magenta : AppColors.bg2,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: on ? AppColors.magenta : AppColors.strokeHi, width: 1.4),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, size: 40, color: on ? AppColors.onAccent : AppColors.inkSoft),
+              const SizedBox(height: 16),
+              Text(title, style: KioskText.h2.copyWith(color: on ? AppColors.onAccent : AppColors.text)),
+              const SizedBox(height: 8),
+              Text(detail,
+                  style: KioskText.title.copyWith(
+                      fontWeight: FontWeight.w500, color: on ? AppColors.onAccent : AppColors.textSoft)),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -285,15 +367,18 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
 }
 
 /// Rink: pick the hours for the chosen size, then put it in the cart or pay.
+/// A package has fixed hours, so it shows how the ticket is used instead.
 class _HoursDialog extends StatefulWidget {
   final Zone zone;
   final int? setMinutes;
+  final RinkPackage? package;
   final int qty;
   final int cartCount;
   final int cartTotal;
   const _HoursDialog({
     required this.zone,
     required this.setMinutes,
+    required this.package,
     required this.qty,
     required this.cartCount,
     required this.cartTotal,
@@ -304,17 +389,18 @@ class _HoursDialog extends StatefulWidget {
 }
 
 class _HoursDialogState extends State<_HoursDialog> {
-  int _hours = rinkDefaultHours;
+  late int _hours = widget.package?.skateHours ?? rinkDefaultHours;
 
   int _price(int h) => rinkHoursPrice(widget.zone.price, h, widget.setMinutes) * widget.qty;
-  int get _line => _price(_hours);
 
   void _done(bool pay) => Navigator.of(context).pop((hours: _hours, pay: pay));
 
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
-    final item = OrderItem(zone: widget.zone, qty: widget.qty, hours: _hours, setMinutes: widget.setMinutes);
+    final package = widget.package;
+    final item = OrderItem(
+        zone: widget.zone, qty: widget.qty, hours: _hours, setMinutes: widget.setMinutes, package: package);
     return Dialog(
       backgroundColor: AppColors.bg1,
       insetPadding: const EdgeInsets.symmetric(horizontal: 56, vertical: 40),
@@ -332,7 +418,8 @@ class _HoursDialogState extends State<_HoursDialog> {
             children: [
               Row(
                 children: [
-                  Expanded(child: Text(s.chooseHours, style: KioskText.h1)),
+                  Expanded(
+                      child: Text(package != null ? s.packageName(package) : s.chooseHours, style: KioskText.h1)),
                   IconButton(
                     iconSize: 34,
                     color: AppColors.textSoft,
@@ -344,17 +431,20 @@ class _HoursDialogState extends State<_HoursDialog> {
               const SizedBox(height: 6),
               Text(
                 '${s.sizeLabel(widget.zone.nameMn)}${widget.qty > 1 ? ' × ${widget.qty}' : ''}  ·  '
-                '${formatMnt(widget.zone.price)} ${s.pricePer(widget.setMinutes ?? 60)}',
+                '${package != null ? '${formatMnt(package.price)} ${s.perPerson}' : '${formatMnt(widget.zone.price)} ${s.pricePer(widget.setMinutes ?? 60)}'}',
                 style: KioskText.body.copyWith(fontSize: 18),
               ),
               const SizedBox(height: 26),
-              Wrap(
-                spacing: 14,
-                runSpacing: 14,
-                children: [
-                  for (var h = rinkMinHours; h <= rinkMaxHours; h++) _hourChip(s, h),
-                ],
-              ),
+              if (package != null)
+                for (final (n, step) in s.packageSteps(package).indexed) _step(n + 1, step)
+              else
+                Wrap(
+                  spacing: 14,
+                  runSpacing: 14,
+                  children: [
+                    for (var h = rinkMinHours; h <= rinkMaxHours; h++) _hourChip(s, h),
+                  ],
+                ),
               const SizedBox(height: 28),
               const Divider(height: 1),
               const SizedBox(height: 20),
@@ -365,14 +455,14 @@ class _HoursDialogState extends State<_HoursDialog> {
                     child: Text(s.rinkItemLabel(item),
                         style: KioskText.title.copyWith(fontWeight: FontWeight.w600)),
                   ),
-                  Text(formatMnt(_line), style: KioskText.display.copyWith(fontSize: 38)),
+                  Text(formatMnt(item.total), style: KioskText.display.copyWith(fontSize: 38)),
                 ],
               ),
               if (widget.cartCount > 0) ...[
                 const SizedBox(height: 10),
                 Text(
                   '${s.cart}: ${s.cartCount(widget.cartCount)} · ${formatMnt(widget.cartTotal)}  →  '
-                  '${s.totalPlain}: ${formatMnt(widget.cartTotal + _line)}',
+                  '${s.totalPlain}: ${formatMnt(widget.cartTotal + item.total)}',
                   style: KioskText.body.copyWith(fontSize: 17, color: AppColors.textSoft),
                 ),
               ],
@@ -408,6 +498,20 @@ class _HoursDialogState extends State<_HoursDialog> {
       ),
     );
   }
+
+  Widget _step(int n, String text) => Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 38,
+              child: Text('$n.', style: KioskText.title.copyWith(color: AppColors.accent)),
+            ),
+            Expanded(child: Text(text, style: KioskText.title.copyWith(fontWeight: FontWeight.w500))),
+          ],
+        ),
+      );
 
   Widget _hourChip(S s, int h) {
     final on = h == _hours;
