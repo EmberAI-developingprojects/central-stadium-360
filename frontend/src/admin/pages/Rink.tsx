@@ -421,6 +421,11 @@ function PayBadge({ method, cash = 0 }: { method: AdminRinkSession["payment_meth
   );
 }
 
+/** Sold as the sled + skating package. */
+function PackageBadge() {
+  return <span className={`${ADMIN_BADGE_CLS} !bg-sky-50 !text-sky-800 ml-1.5`}>Багц</span>;
+}
+
 /** A time with the staff member underneath; `none` names who it was when nobody was. */
 function Scanned({
   at,
@@ -528,7 +533,7 @@ function SessionTable({
                       </span>
                       <span className="hidden max-[640px]:block mt-1 text-[12.5px] text-zinc-600">
                         {kind === "waiting"
-                          ? `Зарсан: ${ubClock(s.paid_at)} киоск`
+                          ? `Зарсан: ${ubClock(s.paid_at)} ${s.channel === "cashier" ? "касс" : "киоск"}`
                           : `Эхэлсэн: ${ubClock(s.started_at)} ${s.started_by_name ?? "киоск"}`}
                       </span>
                       {kind !== "active" && kind !== "waiting" && (
@@ -538,7 +543,10 @@ function SessionTable({
                         </span>
                       )}
                     </td>
-                    <td>{s.size}</td>
+                    <td>
+                      {s.size}
+                      {s.package && <PackageBadge />}
+                    </td>
                     <td className="max-[640px]:hidden">
                       <PayBadge method={s.payment_method} cash={s.cash_amount} />
                     </td>
@@ -547,7 +555,7 @@ function SessionTable({
                       <Scanned
                         at={kind === "waiting" ? s.paid_at : s.started_at}
                         by={s.started_by_name}
-                        none="Киоск"
+                        none={s.channel === "cashier" ? "Касс" : "Киоск"}
                       />
                     </td>
                     {kind === "waiting" ? (
@@ -567,7 +575,13 @@ function SessionTable({
                       }
                     >
                       {kind === "waiting"
-                        ? "Цаг эхлээгүй"
+                        ? s.package
+                          ? s.sled_returned_at
+                            ? "Чаргаа буцаасан"
+                            : s.sled_ends_at
+                              ? `Чарга ${ubClock(s.sled_ends_at)} хүртэл`
+                              : "Чарга аваагүй"
+                          : "Цаг эхлээгүй"
                         : kind === "active"
                           ? minutesLabel(left)
                           : s.overtime_amount
@@ -669,7 +683,10 @@ function RefundTable({ title, rows, filtered }: { title: string; rows: AdminRink
                       <PayBadge method={s.payment_method} cash={s.cash_amount} />
                     </span>
                   </td>
-                  <td>{s.size}</td>
+                  <td>
+                    {s.size}
+                    {s.package && <PackageBadge />}
+                  </td>
                   <td className="max-[640px]:hidden">
                     <PayBadge method={s.payment_method} cash={s.cash_amount} />
                   </td>

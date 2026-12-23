@@ -18,7 +18,7 @@ import { minutesLabel, minutesLeft, mnt, ubClock } from "./format";
 // Касс: rink staff sell skating time at the desk. Phone, skate size, hours,
 // then QPay (a QR on this screen), card (the stadium's own terminal, not
 // linked), cash or a bank transfer the staff have seen arrive. The time starts as soon as it is paid; the customer gets
-// their number here, by SMS, and on the LED board. "Мөсөн дээр" lists who is
+// their number here, by SMS, and on the LED board. "Мөсөн гулгуур дээр" lists who is
 // skating; "Буцааж өгсөн" takes them off the board when the skates come back.
 // "Тасалбар буцаах" refunds one of today's tickets by its number.
 
@@ -43,6 +43,10 @@ const ERRORS: Record<string, string> = {
   refund_refunded: "Энэ тасалбарыг аль хэдийн буцаасан байна. Мөнгө дахин бүү өгөөрэй.",
   refund_time_over: "Цаг нь дууссан тул буцаах боломжгүй.",
   refund_returned: "Гутлаа өгч, цаг нь хаагдсан тул буцаах боломжгүй.",
+  refund_sled_used: "Багцын чарга эсвэл конкийг ашигласан тул буцаах боломжгүй.",
+  sled_void: "Мөнгийг нь буцаасан эсвэл өмнөх өдрийн тасалбар. Чарга өгөхгүй.",
+  sled_not_out: "Энэ тасалбарт чарга өгөөгүй байна.",
+  package_not_started: "Энэ багцын конкины цаг эхлээгүй байна. Гулгахад нь цагийг эхлүүлнэ үү.",
   refund_void: "Энэ тасалбар хүчингүй болсон байна.",
 };
 
@@ -60,7 +64,7 @@ function hoursLabel(minutes: number): string {
 }
 
 /** Server clock, so a wrong tablet clock cannot show wrong minutes. */
-function useServerNow(serverTime: string | null): number {
+export function useServerNow(serverTime: string | null): number {
   const offset = useRef(0);
   const [, tick] = useState(0);
   useEffect(() => {
@@ -132,7 +136,7 @@ export default function RinkCashier() {
         {(
           [
             ["sell", "Шинэ борлуулалт"],
-            ["ice", `Мөсөн дээр${live ? ` (${live.tickets.length})` : ""}`],
+            ["ice", `Мөсөн гулгуур дээр${live ? ` (${live.tickets.filter((t) => !(t.package && t.status === "valid")).length})` : ""}`],
             ["refund", "Тасалбар буцаах"],
           ] as const
         ).map(([key, label]) => (
@@ -197,6 +201,8 @@ function SellPanel({
   const [phone, setPhone] = useState("");
   const [zoneId, setZoneId] = useState<string | null>(null);
   const [hours, setHours] = useState(DEFAULT_HOURS);
+  // The sled + skating package: its own price and hours, any size.
+  const [pack, setPack] = useState(false);
   const [qty, setQty] = useState(1);
   const [cashText, setCashText] = useState("");
   const [step, setStep] = useState<Step>({ kind: "form" });
@@ -208,12 +214,15 @@ function SellPanel({
   const maxQty = Math.max(1, Math.min(MAX_QTY, size?.available ?? MAX_QTY));
   const ready = isPhone(phone) && !!size && size.available >= qty && hours >= (info?.min_hours ?? 1);
   // A size's price is for the rink's set time (e.g. 120 minutes); hours pro rata.
-  const amount = size ? rinkHoursPrice(size.price, hours, info?.rink?.duration_minutes) * qty : 0;
+  const offer = info?.package ?? null;
+  const isPack = pack && !!offer;
+  const amount = size ? (isPack ? offer.price : rinkHoursPrice(size.price, hours, info?.rink?.duration_minutes)) * qty : 0;
 
   const reset = () => {
     setPhone("");
     setZoneId(null);
     setHours(DEFAULT_HOURS);
+    setPack(false);
     setQty(1);
     setCashText("");
     setError("");
@@ -229,7 +238,7 @@ function SellPanel({
     busyRef.current = true;
     setBusy(true);
     setError("");
-    const res = await api.scanner.sell({ phone, zone_id: size.zone_id, hours, qty, method, ...(cash ? { cash_amount: cash } : {}) });
+    const res = await api.scanner.sell({ phone, zone_id: size.zone_id, hours, qty, method, ...(isPack ? { package: true } : {}), ...(cash ? { cash_amount: cash } : {}) });
     busyRef.current = false;
     setBusy(false);
     void reloadInfo();
@@ -326,7 +335,7 @@ function SellPanel({
         <Slip sale={step.sale} venue="Төв цэнгэлдэх хүрээлэн" />
         {step.sale.phone_masked && (
           <p className="m-0 text-center text-[14px] text-zinc-600">
-            Дугаар болон дуусах цагийг <strong className="text-zinc-950">{step.sale.phone_masked}</strong> руу SMS-ээр илгээлээ.
+            {step.sale.package ? "Дугаарыг" : "Дугаар болон дуусах цагийг"} <strong className="text-zinc-950">{step.sale.phone_masked}</strong> руу SMS-ээр илгээлээ.
           </p>
         )}
         {ebarimtFor && (
@@ -355,7 +364,7 @@ function SellPanel({
     return (
       <section className="rounded-2xl bg-white text-zinc-950 p-5 flex flex-col items-center gap-3">
         <div className="text-[15px] font-semibold text-zinc-600">
-          Размер {step.sale.size} · {step.sale.hours} цаг{step.sale.qty > 1 ? ` · ${step.sale.qty} тасалбар` : ""} · {mnt(step.sale.amount)}
+          Размер {step.sale.size} · {step.sale.package ? "багц" : `${step.sale.hours} цаг`}{step.sale.qty > 1 ? ` · ${step.sale.qty} тасалбар` : ""} · {mnt(step.sale.amount)}
         </div>
         {step.sale.cash_amount > 0 && (
           <div className="w-full rounded-xl bg-emerald-50 text-emerald-900 px-4 py-3 text-center text-[15px]">
@@ -424,6 +433,33 @@ function SellPanel({
         )}
       </label>
 
+      {offer && (
+        <fieldset className="m-0 p-0 border-0">
+          <legend className="text-[14px] font-semibold text-zinc-700 mb-2">Тасалбар</legend>
+          <div className="grid grid-cols-2 gap-2">
+            {[false, true].map((p) => (
+              <button
+                key={String(p)}
+                type="button"
+                aria-pressed={p === isPack}
+                onClick={() => {
+                  setPack(p);
+                  setStep({ kind: "form" });
+                }}
+                className={`rounded-xl border-2 border-solid px-2 py-3 cursor-pointer font-[inherit] ${
+                  p === isPack ? "bg-zinc-950 text-white border-zinc-950" : "bg-white text-zinc-950 border-zinc-300"
+                }`}
+              >
+                <span className="block text-[16px] font-bold leading-tight">{p ? offer.name : "Зөвхөн конки"}</span>
+                <span className={`block mt-1 text-[13px] ${p === isPack ? "text-white/75" : "text-zinc-500"}`}>
+                  {p ? mnt(offer.price) : "Цагаар"}
+                </span>
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      )}
+
       <fieldset className="m-0 p-0 border-0 flex flex-col gap-2">
         <legend className="text-[14px] font-semibold text-zinc-700 mb-2">Гутлын размер</legend>
         {info.sizes.length === 0 ? (
@@ -439,7 +475,7 @@ function SellPanel({
                   type="button"
                   disabled={out}
                   aria-pressed={on}
-                  aria-label={`Размер ${s.size}, ${mnt(s.price)} / ${perLabel}, ${out ? "дууссан" : `${s.available} үлдсэн`}`}
+                  aria-label={`Размер ${s.size}, ${isPack ? mnt(offer.price) : `${mnt(s.price)} / ${perLabel}`}, ${out ? "дууссан" : `${s.available} үлдсэн`}`}
                   onClick={() => {
                     setZoneId(s.zone_id);
                     setQty((q) => Math.min(q, Math.max(1, Math.min(MAX_QTY, s.available))));
@@ -450,7 +486,7 @@ function SellPanel({
                   }`}
                 >
                   <span className="text-[24px] font-extrabold leading-none tabular-nums">{s.size}</span>
-                  <span className={`text-[12px] ${on ? "text-white/75" : "text-zinc-500"}`}>{mnt(s.price)} / {perLabel}</span>
+                  <span className={`text-[12px] ${on ? "text-white/75" : "text-zinc-500"}`}>{isPack ? mnt(offer.price) : `${mnt(s.price)} / ${perLabel}`}</span>
                   <span className={`text-[11.5px] ${on ? "text-white/60" : "text-zinc-400"}`}>
                     {out ? "дууссан" : `${s.available} үлдсэн`}
                   </span>
@@ -461,6 +497,11 @@ function SellPanel({
         )}
       </fieldset>
 
+      {isPack ? (
+        <p className="m-0 rounded-xl bg-sky-50 px-4 py-3 text-[14.5px] text-sky-950">
+          Чарганы {offer.sled_hours} цаг чарга өгөхөд, конкины {offer.skate_hours} цаг мөсөн гулгуур дээр, тус бүр тасалбарыг уншуулахад эхэлнэ.
+        </p>
+      ) : (
       <fieldset className="m-0 p-0 border-0 flex flex-col gap-2">
         <legend className="text-[14px] font-semibold text-zinc-700 mb-2">Хэдэн цаг</legend>
         <div className="grid grid-cols-4 gap-2">
@@ -479,6 +520,7 @@ function SellPanel({
           ))}
         </div>
       </fieldset>
+      )}
 
       <div className="flex flex-col gap-2">
         <span id="qty-label" className="text-[14px] font-semibold text-zinc-700">Тасалбарын тоо</span>
@@ -667,7 +709,7 @@ function Slip({ sale, venue }: { sale: RinkCashierSale; venue: string }) {
       className="mx-auto w-full max-w-[380px] rounded-md bg-white text-zinc-950 px-6 py-6 border border-solid border-zinc-300 shadow-md font-mono"
     >
       <div className="text-center text-[18px] font-extrabold">{venue}</div>
-      <div className="text-center text-[13px] mt-1">МӨСӨН ГУЛГУУРЫН ТАСАЛБАР</div>
+      <div className="text-center text-[13px] mt-1">{sale.package ? "ЧАРГА + КОНКИ БАГЦ" : "МӨСӨН ГУЛГУУРЫН ТАСАЛБАР"}</div>
       <hr className="border-0 border-t border-dashed border-zinc-400 my-3" />
       {all.map((tk, i) => (
         <div key={tk.code}>
@@ -679,29 +721,44 @@ function Slip({ sale, venue }: { sale: RinkCashierSale; venue: string }) {
               <div className="text-center text-[88px] leading-none font-black tabular-nums my-1" data-testid="slip-number">
                 {tk.number}
               </div>
-              {!many && <div className="text-center text-[13px]">LED дэлгэцээс энэ дугаараар цагаа харна.</div>}
+              {!many && <div className="text-center text-[13px]">{sale.package ? "Конки эхэлсний дараа LED дэлгэцээс цагаа харна." : "LED дэлгэцээс энэ дугаараар цагаа харна."}</div>}
             </>
           ) : null}
           {/* The same ticket QR the kiosk prints: the checker scans it to see the time left or return the skates. */}
           <div className="flex justify-center my-2" data-testid="slip-qr">
             <QRCodeSVG value={tk.code} size={170} level="M" />
           </div>
-          {!many && <div className="text-center text-[12.5px] mb-2">Тасалбарын QR: гутлаа буцааж өгөхдөө уншуулна.</div>}
+          {!many && <div className="text-center text-[12.5px] mb-2">
+            {sale.package ? "Тасалбарын QR: чарга авахдаа, дараа нь мөсөн гулгуур дээр уншуулна." : "Тасалбарын QR: гутлаа буцааж өгөхдөө уншуулна."}
+          </div>}
           <hr className="border-0 border-t border-dashed border-zinc-400 my-3" />
         </div>
       ))}
       {many && (
         <>
           <div className="text-center text-[12.5px] mb-2">
-            LED дэлгэцээс дугаараараа цагаа харна. Гутал бүрийг өөрийн QR-аар буцааж өгнө.
+            {sale.package
+              ? "Тасалбар бүрийн QR-ыг чарга авахдаа, дараа нь мөсөн гулгуур дээр уншуулна."
+              : "LED дэлгэцээс дугаараараа цагаа харна. Гутал бүрийг өөрийн QR-аар буцааж өгнө."}
           </div>
           <hr className="border-0 border-t border-dashed border-zinc-400 my-3" />
         </>
       )}
       {row("Гутлын размер", sale.size)}
-      {row("Гулгах хугацаа", t ? hoursLabel(t.duration_minutes) : `${sale.hours} цаг`)}
-      {t && row("Эхэлсэн", ubClock(t.started_at))}
-      {t && row("Дуусах цаг", ubClock(t.ends_at))}
+      {!sale.package && row("Гулгах хугацаа", t ? hoursLabel(t.duration_minutes) : `${sale.hours} цаг`)}
+      {t && sale.package ? (
+        <>
+          {row("Чарга", "1 цаг, уншуулахад эхэлнэ")}
+          {row("Конки", "2 цаг, уншуулахад эхэлнэ")}
+        </>
+      ) : (
+        t && (
+          <>
+            {row("Эхэлсэн", ubClock(t.started_at))}
+            {row("Дуусах цаг", ubClock(t.ends_at))}
+          </>
+        )
+      )}
       {many && row("Тасалбарын тоо", String(all.length))}
       {row(many ? "Нийт үнэ" : "Үнэ", mnt(sale.amount))}
       {sale.cash_amount > 0 ? (
@@ -731,7 +788,7 @@ function Slip({ sale, venue }: { sale: RinkCashierSale; venue: string }) {
         </div>
       )}
       <div className="text-center text-[12.5px] mt-3 leading-snug">
-        Цаг тань худалдан авснаас эхэлсэн.
+        {sale.package ? "Зөвхөн өнөөдөр хүчинтэй." : "Цаг тань худалдан авснаас эхэлсэн."}
         <br />
         Цаг хэтэрвэл 10 минутаас хойш минут бүрт нэмэлт төлбөртэй.
         <br />
@@ -771,6 +828,7 @@ function IcePanel({
   const [query, setQuery] = useState("");
   const [busyCode, setBusyCode] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [askStart, setAskStart] = useState<string | null>(null);
   const [toast, setToast] = useState("");
   const [error, setError] = useState("");
   // Tickets ended here, hidden at once while the list catches up.
@@ -789,8 +847,11 @@ function IcePanel({
       .filter((t) => !q || (q.length <= 3 ? (t.number ?? "").includes(q) : (t.phone ?? "").includes(q)));
   }, [live, query, gone]);
   const overdue = list.filter((t) => t.status === "overdue");
+  // Packages whose skating has not started, with where their sled is.
+  const sleds = list.filter((t) => t.status === "valid" && t.package);
   // A ticket sold before time started at purchase may still be waiting to start.
   const active = list
+    .filter((t) => !sleds.includes(t))
     .filter((t) => t.status === "active" || t.status === "valid")
     // Past their end first, the latest on top, so staff call them; then by number.
     .map((t) => ({ t, left: t.status === "active" && t.ends_at ? minutesLeft(t.ends_at, now) : 1 }))
@@ -811,6 +872,22 @@ function IcePanel({
     } else {
       setGone((g) => new Set(g).add(t.code));
       setToast(`${t.number ?? t.code} буцааж өглөө`);
+      navigator.vibrate?.(60);
+    }
+    await reload();
+  };
+
+  // Without the paper: the skating is started here by number, as a scan would.
+  const startSkating = async (t: RinkTicketView) => {
+    if (busyCode) return;
+    setBusyCode(t.code);
+    setError("");
+    const res = await api.scanner.scan(t.code);
+    setBusyCode(null);
+    setAskStart(null);
+    if (!res.ok) return setError(errorText(res.error, res.status));
+    if (res.data.verdict === "started") {
+      setToast(`${t.number ?? t.code}: конкины цаг эхэллээ, ${ubClock(res.data.ticket?.ends_at)}-д дуусна`);
       navigator.vibrate?.(60);
     }
     await reload();
@@ -871,6 +948,64 @@ function IcePanel({
               )}
             </div>
           ))}
+        </section>
+      )}
+
+      {sleds.length > 0 && (
+        <section className="flex flex-col gap-2" data-testid="sleds">
+          <h2 className="m-0 text-[14px] font-semibold text-zinc-600">Багц · конкины цаг эхлээгүй ({sleds.length})</h2>
+          {sleds.map((t) => {
+            const out = !!t.sled_ends_at && !t.sled_returned_at;
+            const left = out ? minutesLeft(t.sled_ends_at!, now) : 0;
+            const asking = askStart === t.code;
+            return (
+              <div key={t.code} className="rounded-2xl border border-solid border-sky-200 bg-sky-50 px-3.5 py-3 flex flex-col gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="text-[30px] font-black tabular-nums leading-none shrink-0">{t.number ?? "—"}</span>
+                  <span className="flex-1 min-w-0">
+                    <span className={`block text-[17px] font-bold tabular-nums ${!out ? "text-zinc-600" : left < 0 ? "text-red-600" : left <= 5 ? "text-amber-600" : "text-sky-800"}`}>
+                      {t.sled_returned_at ? "Чаргаа буцаасан" : !out ? "Чарга аваагүй" : left < 0 ? `Чарга хэтэрсэн ${minutesLabel(left)}` : `Чарган дээр ${minutesLabel(left)}`}
+                    </span>
+                    <span className="block text-[13px] text-zinc-600">
+                      {out ? `${ubClock(t.sled_ends_at)} хүртэл · ` : ""}гутал {t.size}
+                    </span>
+                    {t.phone && <PhoneLink phone={t.phone} strong={left < 0} />}
+                  </span>
+                  {!asking && (
+                    <button
+                      type="button"
+                      disabled={busyCode !== null}
+                      onClick={() => setAskStart(t.code)}
+                      className="shrink-0 rounded-xl bg-white text-zinc-950 border border-solid border-zinc-400 cursor-pointer font-bold px-3 py-3 text-[14.5px] leading-tight disabled:opacity-50 font-[inherit]"
+                    >
+                      Конки
+                      <br />
+                      эхлүүлэх
+                    </button>
+                  )}
+                </div>
+                {asking && (
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={busyCode !== null}
+                      onClick={() => void startSkating(t)}
+                      className="flex-1 rounded-xl bg-emerald-600 text-white border-0 cursor-pointer font-bold py-3.5 text-[15px] disabled:opacity-60 font-[inherit]"
+                    >
+                      {busyCode === t.code ? "…" : `Тийм, ${hoursLabel(t.duration_minutes)} эхлүүлэх`}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAskStart(null)}
+                      className="rounded-xl bg-white border border-solid border-zinc-300 cursor-pointer font-medium px-4 text-[15px] font-[inherit]"
+                    >
+                      Болих
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </section>
       )}
 
@@ -1061,7 +1196,7 @@ function RefundPanel({ onRefunded }: { onRefunded: () => Promise<void> }) {
             <span className="text-[44px] font-black tabular-nums leading-none">{t.number}</span>
             <span className="flex-1 min-w-0 text-[15px]">
               <span className="block font-semibold">
-                Размер {t.size} · {hoursLabel(t.duration_minutes)}
+                Размер {t.size} · {t.package ? "Чарга + конки багц" : hoursLabel(t.duration_minutes)}
               </span>
               {found.phone && <span className="block tabular-nums text-zinc-600">{found.phone}</span>}
             </span>
@@ -1110,7 +1245,7 @@ function RefundPanel({ onRefunded }: { onRefunded: () => Promise<void> }) {
 }
 
 /** The skater's phone; a tap calls them (to bring back skates past the end). */
-function PhoneLink({ phone, strong }: { phone: string; strong?: boolean }) {
+export function PhoneLink({ phone, strong }: { phone: string; strong?: boolean }) {
   return (
     <a
       href={`tel:${phone}`}

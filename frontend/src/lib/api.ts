@@ -50,6 +50,8 @@ import type {
   RinkRefundTicket,
   RinkCashierSaleInput,
   RinkScanResult,
+  RinkSledLive,
+  RinkSledTicket,
   RinkTicketView,
 } from "@cs360/shared";
 import { getAccessToken, getStoredSession, refreshSession } from "./session";
@@ -193,6 +195,17 @@ export type SignedRecordingUrl = {
 };
 
 export const api = {
+  // The sled desk (role sled, rink staff, or admin): only the package's sleds.
+  sled: {
+    live: () => request<RinkSledLive>("GET", "/api/scanner/sled/live"),
+    ticket: (code: string) =>
+      request<RinkSledTicket>("GET", `/api/scanner/sled/tickets/${encodeURIComponent(code)}`),
+    /** The sled is handed over: its hour starts. */
+    give: (code: string) =>
+      request<RinkSledTicket>("POST", `/api/scanner/sled/tickets/${encodeURIComponent(code)}/give`),
+    takeBack: (code: string) =>
+      request<RinkSledTicket>("POST", `/api/scanner/sled/tickets/${encodeURIComponent(code)}/return`),
+  },
   // Rink staff (role scanner, or admin).
   scanner: {
     scan: (code: string) =>

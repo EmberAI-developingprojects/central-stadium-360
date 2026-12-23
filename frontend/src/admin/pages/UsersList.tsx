@@ -36,7 +36,7 @@ import {
   ADMIN_TABLE_WRAP_CLS,
 } from "../_adminStyles";
 
-type RoleFilter = "all" | "admin" | "scanner" | "user" | "disabled";
+type RoleFilter = "all" | "admin" | "scanner" | "sled" | "user" | "disabled";
 
 export default function UsersList() {
   const toast = useToast();
@@ -74,6 +74,7 @@ export default function UsersList() {
   const filtered = (users || []).filter((u) => {
     if (filter === "admin" && u.role !== "admin") return false;
     if (filter === "scanner" && u.role !== "scanner") return false;
+    if (filter === "sled" && u.role !== "sled") return false;
     if (filter === "user" && u.role !== "user") return false;
     if (filter === "disabled" && !u.disabled) return false;
     if (!q) return true;
@@ -182,6 +183,7 @@ export default function UsersList() {
               ["all", "Бүгд"],
               ["admin", "Админ"],
               ["scanner", "Шалгагч"],
+              ["sled", "Чарганы ажилтан"],
               ["user", "Хэрэглэгч"],
               ["disabled", "Нэвтрэх хаалттай"],
             ] as Array<[RoleFilter, string]>
@@ -336,9 +338,9 @@ export default function UsersList() {
                             </svg>
                             Админ
                           </span>
-                        ) : u.role === "scanner" ? (
+                        ) : u.role === "scanner" || u.role === "sled" ? (
                           <span className="inline-flex items-center rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold px-2 py-0.5">
-                            Шалгагч
+                            {ROLE_LABEL[u.role]}
                           </span>
                         ) : (
                           <span className="inline-flex items-center rounded-full bg-zinc-100 text-zinc-600 border border-zinc-200 text-[11px] font-medium px-2 py-0.5">
@@ -394,9 +396,9 @@ export default function UsersList() {
                         </svg>
                         Админ
                       </span>
-                    ) : u.role === "scanner" ? (
+                    ) : u.role === "scanner" || u.role === "sled" ? (
                       <span className="inline-flex items-center rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold px-2 py-0.5">
-                        Шалгагч
+                        {ROLE_LABEL[u.role]}
                       </span>
                     ) : (
                       <span className="inline-flex items-center rounded-full bg-zinc-100 text-zinc-600 border border-zinc-200 text-[11px] font-medium px-2 py-0.5">
@@ -525,7 +527,7 @@ function AddUserModal({
         <Field label="Эрх" hint={ROLE_HINT[role]}>
           {(a) => (
             <select {...a} className={INPUT_CLS} value={role} onChange={(e) => setRole(e.target.value as UserRole)}>
-              {(["user", "scanner", "admin"] as UserRole[]).map((r) => (
+              {(["user", "scanner", "sled", "admin"] as UserRole[]).map((r) => (
                 <option key={r} value={r}>
                   {ROLE_LABEL[r]}
                 </option>

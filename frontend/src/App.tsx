@@ -51,6 +51,7 @@ const Gate = lazy(() => import("./pages/Gate/Gate"));
 const AdminRink = lazy(() => import("./admin/pages/Rink"));
 const ScannerHome = lazy(() => import("./pages/Rink/ScannerHome"));
 const RinkCashier = lazy(() => import("./pages/Rink/RinkCashier"));
+const RinkSled = lazy(() => import("./pages/Rink/RinkSled"));
 const RinkScan = lazy(() => import("./pages/Rink/RinkScan"));
 const RinkBoard = lazy(() => import("./pages/Rink/RinkBoard"));
 
@@ -184,6 +185,7 @@ export default function App() {
           <Route path="/scanner" element={<RequireStaff><ScannerHome /></RequireStaff>} />
           <Route path="/scanner/kass" element={<RequireStaff><RinkCashier /></RequireStaff>} />
           <Route path="/scanner/scan" element={<RequireStaff><RinkScan /></RequireStaff>} />
+          <Route path="/scanner/sled" element={<RequireStaff sled><RinkSled /></RequireStaff>} />
           <Route path="/scanner/board" element={<RequireStaff><RinkBoard /></RequireStaff>} />
           <Route
             path="/admin"

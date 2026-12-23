@@ -380,15 +380,16 @@ export function useRequireAdmin(): Session | null {
 export function homePathFor(role: UserRole): string {
   if (role === "admin") return "/admin";
   if (role === "scanner") return "/scanner";
+  if (role === "sled") return "/scanner/sled";
   return "/watch";
 }
 
-/** Rink staff: the scanner role, or an admin. */
-export function useRequireStaff(): Session | null {
+/** Rink staff: the scanner role, or an admin; `sled` lets the sled role in too. */
+export function useRequireStaff(sled = false): Session | null {
   const { session, loading } = useAuth();
   const navigate = useNavigate();
   const loc = useLocation();
-  const allowed = session?.role === "admin" || session?.role === "scanner";
+  const allowed = session?.role === "admin" || session?.role === "scanner" || (sled && session?.role === "sled");
   useEffect(() => {
     if (loading) return;
     if (!session) {
@@ -402,8 +403,8 @@ export function useRequireStaff(): Session | null {
   return allowed ? session : null;
 }
 
-export function RequireStaff({ children }: { children: ReactNode }) {
-  const session = useRequireStaff();
+export function RequireStaff({ children, sled }: { children: ReactNode; sled?: boolean }) {
+  const session = useRequireStaff(sled);
   if (!session) return null;
   return <>{children}</>;
 }

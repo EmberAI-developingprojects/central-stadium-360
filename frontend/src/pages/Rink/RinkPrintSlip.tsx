@@ -130,7 +130,7 @@ export function RinkPrintSlip({
             <div key={t.code}>
               {i > 0 && <div className="cut" />}
               <div className="c venue">{venue}</div>
-              <div className="c sm">МӨСӨН ГУЛГУУРЫН ТАСАЛБАР</div>
+              <div className="c sm">{sale.package ? "ЧАРГА + КОНКИ БАГЦ" : "МӨСӨН ГУЛГУУРЫН ТАСАЛБАР"}</div>
               <div className="rule" />
               {t.number && (
                 <>
@@ -138,18 +138,29 @@ export function RinkPrintSlip({
                     <b>ТАНЫ ДУГААР</b>
                   </div>
                   <div className="c no">{t.number}</div>
-                  <div className="c sm">LED дэлгэцээс энэ дугаараар цагаа харна.</div>
+                  <div className="c sm">
+                    {sale.package ? "Конки эхэлсний дараа LED дэлгэцээс цагаа харна." : "LED дэлгэцээс энэ дугаараар цагаа харна."}
+                  </div>
                   <div className="rule" />
                 </>
               )}
               {kv("Гутлын размер", sale.size)}
-              {kv("Гулгах хугацаа", durationLabel)}
-              {kv("Дуусах цаг", ubClock(t.ends_at))}
+              {!sale.package && kv("Гулгах хугацаа", durationLabel)}
+              {sale.package ? (
+                <>
+                  {kv("Чарга", "1 цаг")}
+                  {kv("Конки", "2 цаг")}
+                </>
+              ) : (
+                kv("Дуусах цаг", ubClock(t.ends_at))
+              )}
               {kv("Тасалбар", many ? `${i + 1} / ${tickets.length}` : "1 ширхэг")}
               {kv("Үнэ", mnt(sale.amount / tickets.length))}
               {kv("Худалдан авсан", purchased)}
               <div className="c sm" style={{ marginTop: "1.5mm" }}>
-                Цаг тань худалдан авснаас эхэлсэн.
+                {sale.package
+                  ? "Чарга авахдаа, дараа нь мөсөн гулгуур дээр QR-аа уншуулахад цаг тань эхэлнэ. Зөвхөн өнөөдөр хүчинтэй."
+                  : "Цаг тань худалдан авснаас эхэлсэн."}
                 <br />
                 Цаг хэтэрвэл 10 минутаас хойш минут бүрт нэмэлт төлбөртэй.
                 <br />

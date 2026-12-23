@@ -30,6 +30,13 @@ function headline(t: RinkTicketView): { title: string; sub: string; tone: Tone }
       }
       return { title: "ХҮЧИНТЭЙ", sub: `${left ?? 0} минут үлдсэн · ${ubClock(t.ends_at)}-д дуусна`, tone: "ok" };
     case "valid":
+      if (t.package) {
+        return {
+          title: "ЧАРГА + КОНКИ БАГЦ",
+          sub: `Конкины ${t.duration_minutes / 60} цаг эхлээгүй.${t.sled_returned_at ? " Чаргаа буцаасан." : t.sled_ends_at ? " Чаргаа буцааж өгөөгүй байна." : " Чаргаа аваагүй байна."}`,
+          tone: "info",
+        };
+      }
       return { title: "ЦАГ ЭХЛЭЭГҮЙ", sub: "Хуучин тасалбар: цаг нь уншуулснаар эхэлнэ.", tone: "info" };
     case "overdue":
       return { title: "НЭМЭЛТ ТӨЛБӨР", sub: `${t.overtime_minutes} минут хэтэрсэн · ${mnt(t.overtime_amount)}`, tone: "warn" };
@@ -250,7 +257,7 @@ export default function RinkScan() {
                   onClick={() => void start()}
                   className="rounded-xl bg-zinc-950 text-white border-0 cursor-pointer font-bold py-4 text-[16px] disabled:opacity-60 font-[inherit]"
                 >
-                  {busy ? "…" : "Цаг эхлүүлэх"}
+                  {busy ? "…" : ticket.package ? "Конкины цаг эхлүүлэх" : "Цаг эхлүүлэх"}
                 </button>
               )}
               <button

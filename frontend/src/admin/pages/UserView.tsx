@@ -171,7 +171,7 @@ export default function UserView() {
       <div className="flex max-w-[860px] flex-col gap-5">
         <Section title="Эрх">
           <div role="radiogroup" aria-label="Эрх" className="flex flex-col">
-            {(["user", "scanner", "admin"] as UserRole[]).map((r) => (
+            {(["user", "scanner", "sled", "admin"] as UserRole[]).map((r) => (
               <label key={r} className="flex cursor-pointer items-start gap-3 border-b border-[#eceef3] py-3 first:pt-0 last:border-b-0 last:pb-0">
                 <input type="radio" name="role" className="mt-1 h-4 w-4 accent-[#2230C6]" checked={user.role === r} onChange={() => void changeRole(r)} />
                 <span>

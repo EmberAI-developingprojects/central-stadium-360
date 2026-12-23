@@ -44,6 +44,7 @@ function ticketsSheet(rows: AdminRinkExportRow[]): XlsxSheet {
       { header: "Зарсан цаг", kind: "datetime", width: 16 },
       { header: "Дугаар", kind: "text", width: 8 },
       { header: "Суваг", kind: "text", width: 8 },
+      { header: "Төрөл", kind: "text", width: 14 },
       { header: "Размер", kind: "text", width: 8 },
       { header: "Хугацаа (цаг)", kind: "decimal", width: 9 },
       { header: "Үнэ ₮", kind: "int", width: 10 },
@@ -64,6 +65,7 @@ function ticketsSheet(rows: AdminRinkExportRow[]): XlsxSheet {
       ubTime(r.paid_at),
       r.day_no == null ? null : String(r.day_no).padStart(3, "0"),
       r.channel === "cashier" ? "Касс" : "Киоск",
+      r.package ? "Чарга + конки" : "Конки",
       r.size,
       r.hours,
       r.price,
@@ -80,7 +82,7 @@ function ticketsSheet(rows: AdminRinkExportRow[]): XlsxSheet {
       r.settled_by_name,
     ]),
     footer: rows.length
-      ? ["Нийт", `${rows.length} тасалбар`, null, null, null, null, sum((r) => r.price), null, sum((r) => r.cash_part) || null, null, null, null, null, null, null, sum(overtimePaid), "төлсөн дүн"]
+      ? ["Нийт", `${rows.length} тасалбар`, null, null, null, null, null, sum((r) => r.price), null, sum((r) => r.cash_part) || null, null, null, null, null, null, null, sum(overtimePaid), "төлсөн дүн"]
       : undefined,
   };
 }
@@ -171,6 +173,7 @@ function refundsSheet(refunds: AdminRinkExportRefund[]): XlsxSheet {
       { header: "Дугаар", kind: "text", width: 8 },
       { header: "Зарсан цаг", kind: "datetime", width: 16 },
       { header: "Суваг", kind: "text", width: 8 },
+      { header: "Төрөл", kind: "text", width: 14 },
       { header: "Размер", kind: "text", width: 8 },
       { header: "Хугацаа (цаг)", kind: "decimal", width: 9 },
       { header: "Буцаасан дүн ₮", kind: "int", width: 12 },
@@ -184,6 +187,7 @@ function refundsSheet(refunds: AdminRinkExportRefund[]): XlsxSheet {
       r.day_no == null ? null : String(r.day_no).padStart(3, "0"),
       ubTime(r.paid_at),
       r.channel === "cashier" ? "Касс" : "Киоск",
+      r.package ? "Чарга + конки" : "Конки",
       r.size,
       r.hours,
       r.amount,
@@ -192,7 +196,7 @@ function refundsSheet(refunds: AdminRinkExportRefund[]): XlsxSheet {
       r.refunded_by_name,
     ]),
     footer: refunds.length
-      ? ["Нийт", `${refunds.length} тасалбар`, null, null, null, null, null, sum((r) => r.amount), null, sum((r) => r.cash_part) || null, null]
+      ? ["Нийт", `${refunds.length} тасалбар`, null, null, null, null, null, null, sum((r) => r.amount), null, sum((r) => r.cash_part) || null, null]
       : undefined,
   };
 }
@@ -204,8 +208,8 @@ function summarySheet(rows: AdminRinkExportRow[], refunds: AdminRinkExportRefund
     const people = [...(staff.get(day)?.values() ?? [])].sort(byName);
     return people.length ? people.map((t) => `${t.name} ${mntText(t.sales + t.overtime)}`).join(", ") : null;
   };
-  type Day = { count: number; kiosk: number; cashier: number; tickets: number; overtime: number; by: Record<RinkPayKind, number>; refunds: number; refunded: number };
-  const none = (): Day => ({ count: 0, kiosk: 0, cashier: 0, tickets: 0, overtime: 0, by: { qpay: 0, card: 0, pos: 0, cash: 0, transfer: 0 }, refunds: 0, refunded: 0 });
+  type Day = { count: number; kiosk: number; cashier: number; packages: number; tickets: number; overtime: number; by: Record<RinkPayKind, number>; refunds: number; refunded: number };
+  const none = (): Day => ({ count: 0, kiosk: 0, cashier: 0, packages: 0, tickets: 0, overtime: 0, by: { qpay: 0, card: 0, pos: 0, cash: 0, transfer: 0 }, refunds: 0, refunded: 0 });
   const days = new Map<string, Day>();
   const get = (day: string): Day => {
     let d = days.get(day);
@@ -222,6 +226,7 @@ function summarySheet(rows: AdminRinkExportRow[], refunds: AdminRinkExportRefund
     const d = get(r.sale_day);
     d.count += 1;
     d[r.channel] += 1;
+    if (r.package) d.packages += 1;
     d.tickets += r.price;
     d.by[r.payment_method] = (d.by[r.payment_method] ?? 0) + r.price - r.cash_part;
     d.by.cash += r.cash_part;
@@ -233,6 +238,7 @@ function summarySheet(rows: AdminRinkExportRow[], refunds: AdminRinkExportRefund
     d.count,
     d.kiosk,
     d.cashier,
+    d.packages,
     d.tickets,
     d.overtime,
     d.tickets + d.overtime,
@@ -249,6 +255,7 @@ function summarySheet(rows: AdminRinkExportRow[], refunds: AdminRinkExportRefund
       count: a.count + d.count,
       kiosk: a.kiosk + d.kiosk,
       cashier: a.cashier + d.cashier,
+      packages: a.packages + d.packages,
       tickets: a.tickets + d.tickets,
       overtime: a.overtime + d.overtime,
       by: { qpay: a.by.qpay + d.by.qpay, card: a.by.card + d.by.card, pos: a.by.pos + d.by.pos, cash: a.by.cash + d.by.cash, transfer: a.by.transfer + d.by.transfer },
@@ -264,6 +271,7 @@ function summarySheet(rows: AdminRinkExportRow[], refunds: AdminRinkExportRefund
       { header: "Зарсан тасалбар", kind: "int", width: 10 },
       { header: "Киоск", kind: "int", width: 8 },
       { header: "Касс", kind: "int", width: 8 },
+      { header: "Үүнээс багц", kind: "int", width: 8 },
       { header: "Тасалбарын орлого ₮", kind: "int", width: 13 },
       { header: "Хэтэрсэн төлбөр ₮", kind: "int", width: 13 },
       { header: "Нийт орлого ₮", kind: "int", width: 13 },

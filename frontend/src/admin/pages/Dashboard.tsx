@@ -743,7 +743,7 @@ export default function Dashboard() {
                     <span
                       className={`${ADMIN_BADGE_CLS} ${u.role === "admin" ? "!bg-violet-50 !text-violet-700" : ""}`}
                     >
-                      {u.role === "admin" ? "Админ" : u.role === "scanner" ? "Шалгагч" : "Хэрэглэгч"}
+                      {u.role === "admin" ? "Админ" : u.role === "scanner" ? "Шалгагч" : u.role === "sled" ? "Чарганы ажилтан" : "Хэрэглэгч"}
                     </span>
                   </td>
                   <td style={{ color: "#71717a" }}>
@@ -782,7 +782,7 @@ export default function Dashboard() {
                   <span
                     className={`${ADMIN_BADGE_CLS} ${u.role === "admin" ? "!bg-violet-50 !text-violet-700" : ""}`}
                   >
-                    {u.role === "admin" ? "Админ" : u.role === "scanner" ? "Шалгагч" : "Хэрэглэгч"}
+                    {u.role === "admin" ? "Админ" : u.role === "scanner" ? "Шалгагч" : u.role === "sled" ? "Чарганы ажилтан" : "Хэрэглэгч"}
                   </span>
                 </div>
                 <div className={ADMIN_MOBILE_ROW_CLS}>
