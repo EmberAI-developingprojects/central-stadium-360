@@ -33,8 +33,10 @@ export interface TicketInput {
      * Ice rink skate rental: the zone is a skate size, the time starts at
      * purchase (not at a fixed date), and the skater finds themselves on the
      * LED board by this day number ("007"). The phone is never printed.
+     * sledMinutes: the sled + skating package; nothing has started yet, each
+     * half starts when its own staff scan the ticket.
      */
-    rink?: { durationMinutes: number; number?: string | null; endsAt?: string | null };
+    rink?: { durationMinutes: number; number?: string | null; endsAt?: string | null; sledMinutes?: number | null };
 }
 
 function rinkDuration(minutes: number): string {
@@ -157,9 +159,10 @@ export function ticketSpec(t: TicketInput): PrintSpec {
     return { title: `Ticket ${t.orderRef}`, blocks };
 }
 function rinkTicketSpec(t: TicketInput, rink: NonNullable<TicketInput['rink']>): PrintSpec {
+    const sled = rink.sledMinutes || 0;
     const blocks: PrintBlock[] = [
         { type: 'text', text: t.venue, align: 'center', size: 'lg', bold: true },
-        { type: 'text', text: 'МӨСӨН ГУЛГУУРЫН ТАСАЛБАР', align: 'center', size: 'sm' },
+        { type: 'text', text: sled ? 'ЧАРГА + КОНКИ БАГЦ' : 'МӨСӨН ГУЛГУУРЫН ТАСАЛБАР', align: 'center', size: 'sm' },
         { type: 'rule' },
     ];
     if (rink.number) {
@@ -167,14 +170,15 @@ function rinkTicketSpec(t: TicketInput, rink: NonNullable<TicketInput['rink']>):
         blocks.push(
             { type: 'text', text: 'ТАНЫ ДУГААР', align: 'center', size: 'sm', bold: true },
             { type: 'text', text: rink.number, align: 'center', size: 'xxl', bold: true },
-            { type: 'text', text: 'LED дэлгэцээс энэ дугаараар цагаа харна.', align: 'center', size: 'sm' },
+            // A package is on the board only once the skating has started.
+            ...(sled ? [] : [{ type: 'text', text: 'LED дэлгэцээс энэ дугаараар цагаа харна.', align: 'center', size: 'sm' } as PrintBlock]),
             { type: 'rule' },
         );
     }
-    blocks.push(
-        { type: 'kv', k: 'Гутлын размер', v: t.zone },
-        { type: 'kv', k: 'Гулгах хугацаа', v: rinkDuration(rink.durationMinutes) },
-    );
+    blocks.push({ type: 'kv', k: 'Гутлын размер', v: t.zone });
+    if (sled)
+        blocks.push({ type: 'kv', k: 'Чарга', v: rinkDuration(sled) });
+    blocks.push({ type: 'kv', k: sled ? 'Конки' : 'Гулгах хугацаа', v: rinkDuration(rink.durationMinutes) });
     const ends = rink.endsAt ? ubClock(rink.endsAt) : null;
     if (ends)
         blocks.push({ type: 'kv', k: 'Дуусах цаг', v: ends });
@@ -183,9 +187,17 @@ function rinkTicketSpec(t: TicketInput, rink: NonNullable<TicketInput['rink']>):
         blocks.push({ type: 'kv', k: 'Үнэ', v: mnt(t.price) });
     if (t.purchasedAt && !t.compact)
         blocks.push({ type: 'kv', k: 'Худалдан авсан', v: dt(t.purchasedAt) });
+    const notes = sled
+        ? [
+            'Чарга авахдаа, мөсөн гулгуур дээр очиходоо',
+            'энэ QR-ийг уншуулахад цаг тань эхэлнэ.',
+            'Чаргаа буцааж өгөхдөө дахин уншуулна уу.',
+            'Зөвхөн өнөөдөр хүчинтэй.',
+        ]
+        : ['Цаг тань худалдан авснаас эхэлсэн.'];
     blocks.push(
         { type: 'space', mm: 1 },
-        { type: 'text', text: 'Цаг тань худалдан авснаас эхэлсэн.', align: 'center', size: 'sm' },
+        ...notes.map((text): PrintBlock => ({ type: 'text', text, align: 'center', size: 'sm' })),
         { type: 'text', text: 'Цаг хэтэрвэл минут бүрт нэмэлт төлбөртэй.', align: 'center', size: 'sm' },
         { type: 'text', text: 'Гутлаа кассанд буцааж өгнө үү.', align: 'center', size: 'sm' },
         { type: 'space', mm: 2 },

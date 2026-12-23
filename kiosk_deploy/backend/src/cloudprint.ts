@@ -12,6 +12,8 @@ interface CloudOrderItem {
     qty?: number;
     /** Rink: hours bought on this line (unit_price is then for those hours). */
     hours?: number;
+    /** Rink: the sled + skating package's sled hours. */
+    sled_hours?: number;
 }
 interface CloudTicket {
     code?: string;
@@ -22,6 +24,8 @@ interface CloudTicket {
     ends_at?: string | null;
     /** Rink: this ticket's own skating time (a kiosk cart can mix hours). */
     duration_minutes?: number | null;
+    /** Rink: the sled's time on a sled + skating package; null otherwise. */
+    sled_minutes?: number | null;
     /** This ticket's price, when the backend sends it. */
     unit_price?: number | null;
 }
@@ -150,7 +154,9 @@ export function startCloudPrintPoller(print: typeof printDocument = printDocumen
                     const vatable = config.ebarimtVatable;
                     const items = (order.items ?? []).map((i) => {
                         const lineTotal = (i.qty ?? 1) * (i.unit_price ?? 0);
-                        const hours = i.hours ? `, ${i.hours} цаг` : '';
+                        const hours = i.sled_hours
+                            ? `, Чарга ${i.sled_hours} цаг + Конки ${i.hours} цаг`
+                            : i.hours ? `, ${i.hours} цаг` : '';
                         return {
                             name: `${order.event_title ?? ''} — ${i.zone_name_mn ?? ''}${hours}`.replace(/^ — /, ''),
                             qty: i.qty ?? 1,
@@ -220,6 +226,7 @@ export function startCloudPrintPoller(print: typeof printDocument = printDocumen
                                 durationMinutes: tk.duration_minutes ?? order.rink_duration_minutes ?? 0,
                                 number: tk.number ?? null,
                                 endsAt: tk.ends_at ?? null,
+                                sledMinutes: tk.sled_minutes ?? null,
                             }
                             : undefined,
                     }));

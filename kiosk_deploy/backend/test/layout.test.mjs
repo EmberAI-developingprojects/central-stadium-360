@@ -62,6 +62,22 @@ test('the compact rink slip drops price and purchase time (the receipt repeats t
     assert.equal(rows['Гулгах хугацаа'], '1 цаг');
 });
 
+test('a sled + skating package says how to start, not that the time has started', () => {
+    const spec = ticketSpec({ ...base, price: 20000, rink: { durationMinutes: 120, number: '008', endsAt: null, sledMinutes: 60 } });
+    const rows = kv(spec);
+    assert.equal(rows['Чарга'], '1 цаг');
+    assert.equal(rows['Конки'], '2 цаг');
+    assert.equal(rows['Гутлын размер'], '38');
+    assert.equal(rows['Дуусах цаг'], undefined);
+    assert.equal(rows['Үнэ'], '20,000₮');
+    const all = texts(spec);
+    assert.ok(all.includes('ЧАРГА + КОНКИ БАГЦ'));
+    assert.ok(all.includes('008'));
+    assert.ok(all.some((t) => t.includes('уншуулахад цаг тань эхэлнэ')));
+    assert.ok(all.includes('Зөвхөн өнөөдөр хүчинтэй.'));
+    assert.ok(!all.some((t) => t.includes('эхэлсэн') || t.includes('LED')));
+});
+
 test('a match ticket is unchanged', () => {
     const spec = ticketSpec({ ...base, event: 'Наадам', zone: 'VIP' });
     const rows = kv(spec);
