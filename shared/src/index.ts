@@ -8,7 +8,8 @@ export interface HealthResponse {
   uptime: number;
 }
 
-export type UserRole = "user" | "admin" | "scanner";
+/** scanner: rink staff (Касс, checker, LED). sled: hands out sleds, sees only those. */
+export type UserRole = "user" | "admin" | "scanner" | "sled";
 export type EventStatus =
   | "upcoming"
   | "live"
@@ -36,6 +37,17 @@ export function rinkHoursPrice(price: number, hours: number, durationMinutes: nu
   const minutes = durationMinutes && durationMinutes > 0 ? durationMinutes : 60;
   return Math.round((price * hours * 60) / minutes);
 }
+
+/**
+ * The rink's package (Касс and kiosk): a sled and skating. Each half starts when its own staff
+ * scan the ticket. One price for any size.
+ */
+export const RINK_PACKAGE = {
+  name: "Чарга 1 цаг + Конки 2 цаг",
+  price: 20_000,
+  sled_hours: 1,
+  skate_hours: 2,
+} as const;
 
 export const TICKET_TIERS: Record<TicketTier, TierSpec> = {
   standard: { id: "standard", price: 9900, maxDevices: 1, replay: false },
@@ -392,6 +404,8 @@ export interface VenueOrderItem {
   unit_price: number;
   /** Rink: hours bought (cashier, or kiosk per line); unit_price is then the size's price × hours. */
   hours?: number;
+  /** Rink package: hours of sled before the skating; unit_price is then the package's price. */
+  sled_hours?: number;
 }
 
 export interface DbVenueOrder {
@@ -443,6 +457,8 @@ export interface KioskEvent {
   kind: EventKind;
   /** Rink only: minutes of skating, counted from the first scan. */
   rink_duration_minutes: number | null;
+  /** Rink only: the sled + skating package, sold at its own price for any size. */
+  rink_package: { price: number; sled_hours: number; skate_hours: number } | null;
 }
 
 export interface KioskOrderItemInput {
@@ -450,6 +466,8 @@ export interface KioskOrderItemInput {
   qty: number;
   /** Rink: hours for these tickets; the size's price is then per hour. */
   hours?: number;
+  /** Rink: the sled + skating package (its own hours and price; `hours` is ignored). */
+  package?: boolean;
 }
 
 export interface KioskCreateOrderInput {
@@ -488,6 +506,8 @@ export interface KioskTicketOut {
   number?: string | null;
   /** Rink only: when the skating time ends (it starts at purchase). */
   ends_at?: string | null;
+  /** Rink only: the sled + skating package; no end time until it is scanned at the rink. */
+  package?: boolean;
 }
 
 export interface KioskOrderStatus {
@@ -691,6 +711,31 @@ export interface RinkTicketView {
   overtime_amount: number | null;
   overtime_paid_via: "qpay" | "cash" | "card" | null;
   overtime_paid_at: string | null;
+  /** The sled + skating package. While 'valid', a scan at the rink starts the skating. */
+  package: boolean;
+  /** Package: when the sled's hour ends (null until the sled is handed out), and when it came back. */
+  sled_ends_at: string | null;
+  sled_returned_at: string | null;
+}
+
+/** waiting: not taken yet; void: refunded, or not taken on the day it was bought. */
+export type RinkSledState = "waiting" | "out" | "returned" | "void";
+
+/** What the sled staff see of a package. */
+export interface RinkSledTicket {
+  code: string;
+  number: string | null;
+  phone: string | null;
+  minutes: number;
+  state: RinkSledState;
+  ends_at: string | null;
+  returned_at: string | null;
+}
+
+export interface RinkSledLive {
+  server_time: string;
+  out: RinkSledTicket[];
+  waiting: RinkSledTicket[];
 }
 
 export interface RinkScanResult {
@@ -760,6 +805,8 @@ export interface AdminRinkInput {
 }
 
 export interface AdminRinkSession extends RinkTicketView {
+  /** Where it was sold. */
+  channel: "kiosk" | "cashier";
   phone: string | null;
   /** How the ticket was paid for: kiosk QPay or card; Касс QPay, POS or cash. */
   payment_method: RinkPayKind | null;
@@ -772,7 +819,7 @@ export interface AdminRinkSession extends RinkTicketView {
 }
 
 /** Why a ticket cannot be refunded. */
-export type RinkRefundBlock = "refunded" | "time_over" | "returned" | "void";
+export type RinkRefundBlock = "refunded" | "time_over" | "returned" | "void" | "sled_used";
 
 /** Касс: today's ticket looked up by its number, to refund it. */
 export interface RinkRefundTicket {
@@ -831,6 +878,8 @@ export interface AdminRinkExportRow {
   code: string;
   day_no: number | null;
   channel: "kiosk" | "cashier";
+  /** Sold as the sled + skating package. */
+  package: boolean;
   size: string;
   hours: number | null;
   price: number;
@@ -858,6 +907,8 @@ export interface AdminRinkExportRefund {
   code: string;
   day_no: number | null;
   channel: "kiosk" | "cashier";
+  /** Sold as the sled + skating package. */
+  package: boolean;
   size: string;
   hours: number | null;
   amount: number;
@@ -893,12 +944,16 @@ export interface RinkCashierInfo {
   /** Fewest hours the cashier sells. */
   min_hours: number;
   max_hours: number;
+  /** The sled + skating package on sale. */
+  package: { name: string; price: number; sled_hours: number; skate_hours: number };
 }
 
 export interface RinkCashierSaleInput {
   phone: string;
   zone_id: string;
   hours: number;
+  /** The sled + skating package: its own price and hours, `hours` is ignored. */
+  package?: boolean;
   /** Pairs of this size and time in one sale (1 when left out). */
   qty?: number;
   method: PaymentMethod;
@@ -932,6 +987,8 @@ export interface RinkCashierSale {
   cash_amount: number;
   size: string;
   hours: number;
+  /** The sled + skating package. */
+  package: boolean;
   /** QPay only, while waiting. */
   qr_text: string | null;
   urls: QPayInvoiceLink[];

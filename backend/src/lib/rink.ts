@@ -20,6 +20,7 @@ import type {
   RinkTicketView,
   VenueTicketStatus,
 } from "@cs360/shared";
+import { RINK_PACKAGE } from "@cs360/shared";
 import { getDb, type Db } from "./db";
 import {
   cancelInvoice,
@@ -55,6 +56,9 @@ type TicketRow = {
   started_at: string | null;
   ends_at: string | null;
   ended_at: string | null;
+  sled_minutes: number | null;
+  sled_ends_at: string | null;
+  sled_returned_at: string | null;
   overtime_minutes: number | null;
   overtime_amount: number | null;
   overtime_paid_via: "qpay" | "cash" | "card" | null;
@@ -74,7 +78,7 @@ type TicketRow = {
   ended_by_name: string | null;
   settled_by_name: string | null;
   order_id: string;
-  channel: string;
+  channel: "kiosk" | "cashier";
   price: number;
   refunded_at: string | null;
   refund_amount: number;
@@ -95,17 +99,19 @@ const PAY_KIND_SQL = (o: string) =>
   `CASE WHEN ${o}.channel = 'cashier' AND ${o}.payment_method = 'card' THEN 'pos' ELSE ${o}.payment_method END`;
 
 /**
- * What one ticket cost: its order line, matched by size and hours (a kiosk
- * cart can hold one size for different hours), else by size.
+ * What one ticket cost: its order line, matched by size, package and hours (a
+ * kiosk cart can hold one size for different hours, and as a package), else by size.
  */
 const TICKET_PRICE_SQL = `coalesce(
   (SELECT (it->>'unit_price')::int FROM jsonb_array_elements(o.items) it
     WHERE it->>'zone_id' = t.zone_id::text
-    ORDER BY ((it->>'hours')::int * 60 = t.duration_minutes) DESC NULLS LAST LIMIT 1),
+    ORDER BY ((it->>'sled_hours' IS NOT NULL) = (t.sled_minutes IS NOT NULL)) DESC,
+             ((it->>'hours')::int * 60 = t.duration_minutes) DESC NULLS LAST LIMIT 1),
   (o.total / greatest(1, (SELECT count(*) FROM public.venue_tickets x WHERE x.order_id = o.id)))::int)`;
 
 const TICKET_SQL = `
   SELECT t.id, t.code, t.status, t.zone_id, t.day_no, o.payment_method, ${PAY_KIND_SQL("o")} AS pay_kind, o.cash_amount, t.started_at, t.ends_at, t.ended_at,
+         t.sled_minutes, t.sled_ends_at, t.sled_returned_at,
          t.overtime_minutes, t.overtime_amount, t.overtime_paid_via, t.overtime_paid_at,
          t.overtime_invoice_id, t.overtime_qr_text,
          o.buyer_phone, o.paid_at,
@@ -168,7 +174,8 @@ const RINK_DEFAULT_MINUTES = 60;
 
 export interface StartedRinkTicket {
   day_no: number;
-  ends_at: string;
+  /** Null for a package: its time has not started. */
+  ends_at: string | null;
 }
 
 /**
@@ -178,6 +185,7 @@ export interface StartedRinkTicket {
  * now. Hours bought at the cashier set the time; the kiosk sells the rink's
  * set time. Not a rink order: nothing happens. Runs again harmlessly.
  * Cashier sales also get an SMS with the number and the end time.
+ * A package only gets its number here: each half starts when it is scanned.
  */
 export async function activateRinkOrder(orderId: string): Promise<Map<string, StartedRinkTicket>> {
   const d = db();
@@ -190,12 +198,13 @@ export async function activateRinkOrder(orderId: string): Promise<Map<string, St
       day_no: number | null;
       status: VenueTicketStatus;
       ends_at: string | null;
+      sled_minutes: number | null;
       minutes: number;
       sold_by: string | null;
       channel: string;
       buyer_phone: string | null;
     }>(
-      `SELECT t.id, t.code, t.day_no, t.status, t.ends_at, o.sold_by, o.channel, o.buyer_phone,
+      `SELECT t.id, t.code, t.day_no, t.status, t.ends_at, t.sled_minutes, o.sold_by, o.channel, o.buyer_phone,
               coalesce(
                 t.duration_minutes,
                 (SELECT (it->>'hours')::int * 60 FROM jsonb_array_elements(o.items) it
@@ -222,40 +231,43 @@ export async function activateRinkOrder(orderId: string): Promise<Map<string, St
       );
       next = counter[0].last - fresh.length + 1;
     }
-    const started: { phone: string; day_no: number; ends_at: string }[] = [];
+    const started: { phone: string; day_no: number; ends_at: string | null; sled: boolean }[] = [];
     for (const r of rows) {
       const dayNo = r.day_no ?? next++;
       const { rows: upd } = await c.query<{ ends_at: string | null; status: VenueTicketStatus }>(
         `UPDATE public.venue_tickets
             SET day_no = $2,
                 duration_minutes = coalesce(duration_minutes, $3),
-                status = CASE WHEN status = 'valid' THEN 'active' ELSE status END,
-                started_at = CASE WHEN status = 'valid' THEN now() ELSE started_at END,
-                ends_at = CASE WHEN status = 'valid' THEN now() + make_interval(mins => $3) ELSE ends_at END,
-                started_by = CASE WHEN status = 'valid' THEN $4 ELSE started_by END
+                status = CASE WHEN status = 'valid' AND sled_minutes IS NULL THEN 'active' ELSE status END,
+                started_at = CASE WHEN status = 'valid' AND sled_minutes IS NULL THEN now() ELSE started_at END,
+                ends_at = CASE WHEN status = 'valid' AND sled_minutes IS NULL THEN now() + make_interval(mins => $3) ELSE ends_at END,
+                started_by = CASE WHEN status = 'valid' AND sled_minutes IS NULL THEN $4 ELSE started_by END
           WHERE id = $1
         RETURNING ends_at, status`,
         [r.id, dayNo, r.minutes, r.sold_by],
       );
       const endsAt = iso(upd[0]?.ends_at ?? r.ends_at);
-      if (endsAt) out.set(r.code, { day_no: dayNo, ends_at: endsAt });
-      if (r.status === "valid" && r.channel === "cashier" && r.buyer_phone && endsAt) {
-        started.push({ phone: r.buyer_phone, day_no: dayNo, ends_at: endsAt });
+      if (endsAt || r.sled_minutes != null) out.set(r.code, { day_no: dayNo, ends_at: endsAt });
+      const sled = r.sled_minutes != null;
+      // A package stays 'valid', so its first run is told by the missing number.
+      const first = r.status === "valid" && (!sled || r.day_no == null);
+      if (first && r.channel === "cashier" && r.buyer_phone && (sled || endsAt)) {
+        started.push({ phone: r.buyer_phone, day_no: dayNo, ends_at: endsAt, sled });
       }
     }
     return started;
   });
   // Outside the transaction: a slow SMS gateway must not hold the rows.
   // Several pairs on one phone: one SMS with every number.
-  const byPhone = new Map<string, { phone: string; day_nos: number[]; ends_at: string }>();
+  const byPhone = new Map<string, { phone: string; day_nos: number[]; ends_at: string | null; sled: boolean }>();
   for (const s of sms) {
     const g = byPhone.get(s.phone);
     if (g) g.day_nos.push(s.day_no);
-    else byPhone.set(s.phone, { phone: s.phone, day_nos: [s.day_no], ends_at: s.ends_at });
+    else byPhone.set(s.phone, { phone: s.phone, day_nos: [s.day_no], ends_at: s.ends_at, sled: s.sled });
   }
   for (const s of byPhone.values()) {
     try {
-      const res = await sendSms({ phone: s.phone, text: saleText(s.day_nos, s.ends_at) });
+      const res = await sendSms({ phone: s.phone, text: s.sled ? packageText(s.day_nos) : saleText(s.day_nos, s.ends_at!) });
       if (!res.ok) throw new Error(res.note ?? "sms_not_ok");
     } catch (err) {
       console.error("rink_sale_sms_failed", orderId, String(err).slice(0, 200));
@@ -268,6 +280,12 @@ export async function activateRinkOrder(orderId: string): Promise<Map<string, St
 export function saleText(dayNo: number | number[], endsAt: string | Date): string {
   const nos = (Array.isArray(dayNo) ? dayNo : [dayNo]).map((n) => dayNumberLabel(n));
   return `Төв цэнгэлдэх: Мөсөн гулгуур. Таны дугаар ${nos.join(", ")}. Цаг тань ${ubClock(endsAt)}-д дуусна. LED дэлгэцээс дугаараараа хараарай.`;
+}
+
+/** The package's SMS: neither half has started, each starts with its own scan. */
+export function packageText(dayNos: number[]): string {
+  const nos = dayNos.map((n) => dayNumberLabel(n));
+  return `Төв цэнгэлдэх: ${RINK_PACKAGE.name}. Таны дугаар ${nos.join(", ")}. Чарга авахдаа, мөсөн гулгуур дээр очиходоо тасалбараа уншуулахад цаг тань эхэлнэ. Зөвхөн өнөөдөр хүчинтэй.`;
 }
 
 function toView(r: TicketRow): RinkTicketView {
@@ -287,6 +305,9 @@ function toView(r: TicketRow): RinkTicketView {
     overtime_amount: r.overtime_amount,
     overtime_paid_via: r.overtime_paid_via,
     overtime_paid_at: iso(r.overtime_paid_at),
+    package: r.sled_minutes != null,
+    sled_ends_at: iso(r.sled_ends_at),
+    sled_returned_at: iso(r.sled_returned_at),
   };
 }
 
@@ -427,6 +448,8 @@ async function endSession(
 
 function refundBlock(t: TicketRow): RinkRefundBlock | null {
   if (t.refunded_at) return "refunded";
+  // A package is refunded whole, so only before either half is used.
+  if (t.sled_minutes != null && (t.status === "active" || (t.status === "valid" && t.sled_ends_at))) return "sled_used";
   if (t.status === "valid") return null;
   if (t.status === "active") return new Date(t.ends_at!) > new Date(t.db_now) ? null : "time_over";
   if (t.status === "void") return "void";
@@ -535,6 +558,8 @@ export async function returnRinkTicket(
       if (!(await endSession(d, t, staffId))) continue;
       return { ok: true, data: toView((await loadTicket(d, code))!) };
     }
+    // No skating yet: closing it here would lose it.
+    if (t.status === "valid" && t.sled_minutes != null) return { ok: false, error: "package_not_started", status: 409 };
     if (t.status === "valid") {
       const closed = await d.transaction(async (c) => {
         const { rows } = await c.query<{ zone_id: string }>(
@@ -1168,6 +1193,7 @@ export async function rinkLive(day?: string | null): Promise<VenueResult<AdminRi
   );
   const session = (r: TicketRow): AdminRinkSession => ({
     ...toView(r),
+    channel: r.channel,
     phone: r.buyer_phone,
     payment_method: r.pay_kind,
     cash_amount: r.cash_amount ?? 0,
@@ -1248,6 +1274,7 @@ export async function rinkExport(from: string, to: string): Promise<VenueResult<
     day_no: number | null;
     channel: string | null;
     size: string;
+    is_package: boolean;
     duration_minutes: number | null;
     price: number | null;
     payment_method: AdminRinkExportRow["payment_method"];
@@ -1266,7 +1293,7 @@ export async function rinkExport(from: string, to: string): Promise<VenueResult<
     settled_by_name: string | null;
   }>(
     `SELECT to_char((o.paid_at AT TIME ZONE '${UB}')::date, 'YYYY-MM-DD') AS sale_day,
-            o.paid_at, t.code, t.day_no, o.channel, z.name_mn AS size,
+            o.paid_at, t.code, t.day_no, o.channel, z.name_mn AS size, t.sled_minutes IS NOT NULL AS is_package,
             coalesce(t.duration_minutes, e.rink_duration_minutes) AS duration_minutes,
             ${TICKET_PRICE_SQL} AS price,
             ${PAY_KIND_SQL("o")} AS payment_method,
@@ -1329,6 +1356,7 @@ export async function rinkExport(from: string, to: string): Promise<VenueResult<
         code: r.code,
         day_no: r.day_no,
         channel: r.channel === "cashier" ? "cashier" : "kiosk",
+        package: r.sled_minutes != null,
         size: r.size,
         hours: r.duration_minutes == null ? null : Math.round((r.duration_minutes / 60) * 100) / 100,
         amount: r.refund_amount,
@@ -1342,6 +1370,7 @@ export async function rinkExport(from: string, to: string): Promise<VenueResult<
         code: r.code,
         day_no: r.day_no,
         channel: r.channel === "cashier" ? "cashier" : "kiosk",
+        package: r.is_package,
         size: r.size,
         hours: r.duration_minutes == null ? null : Math.round((r.duration_minutes / 60) * 100) / 100,
         price: r.price ?? 0,

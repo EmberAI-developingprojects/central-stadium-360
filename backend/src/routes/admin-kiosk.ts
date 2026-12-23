@@ -96,6 +96,7 @@ adminKiosk.get("/events", async (c) => {
       zones,
       kind: e.kind ?? "event",
       rink_duration_minutes: e.rink_duration_minutes ?? null,
+      rink_package: null, // matches only: the rink has its own page
     };
   });
   return c.json({ ok: true, data: events } as const);

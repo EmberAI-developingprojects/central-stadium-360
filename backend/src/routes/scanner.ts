@@ -24,7 +24,8 @@ import {
   getCashierSale,
 } from "../lib/rink-cashier";
 import { getCallbackSecret, verifyTicketSignature } from "../lib/qpay-signature";
-import { requireStaff, requireUser, type AuthEnv } from "../middleware/require-user";
+import { getSled, giveSled, sledLive, takeSledBack } from "../lib/rink-sled";
+import { requireSledStaff, requireStaff, requireUser, type AuthEnv } from "../middleware/require-user";
 import type { VenueResult } from "../lib/venue";
 
 // Rink staff (role 'scanner', or an admin): scan tickets in and out, take
@@ -53,6 +54,20 @@ scanner.post("/qpay-callback", async (c) => {
 });
 
 scanner.use("*", requireUser);
+
+// ---------------------------------------------------------------- sleds
+// Before the staff check below: the sled role gets in here and nowhere else.
+const sled = new Hono<AuthEnv>();
+sled.use("*", async (c, next) => requireSledStaff(c, next));
+sled.get("/live", async (c) => {
+  c.header("Cache-Control", "no-store");
+  return reply(c, await sledLive());
+});
+sled.get("/tickets/:code", async (c) => reply(c, await getSled(c.req.param("code"))));
+sled.post("/tickets/:code/give", async (c) => reply(c, await giveSled(c.req.param("code"), c.get("user").id)));
+sled.post("/tickets/:code/return", async (c) => reply(c, await takeSledBack(c.req.param("code"), c.get("user").id)));
+scanner.route("/sled", sled);
+
 scanner.use("*", async (c, next) => requireStaff(c, next));
 
 const scanSchema = z.object({ code: z.string().trim().min(1).max(64) });
@@ -107,6 +122,7 @@ const saleSchema = z.object({
   phone: z.string().trim().min(8).max(20),
   zone_id: z.string().uuid(),
   hours: z.number().int().min(RINK_CASHIER_MIN_HOURS).max(RINK_CASHIER_MAX_HOURS),
+  package: z.boolean().optional(),
   qty: z.number().int().min(1).max(RINK_CASHIER_MAX_QTY).optional(),
   method: z.enum(["qpay", "card", "cash", "transfer"]),
   // Mixed payment: the cash part; the rest by POS (card) or QPay.

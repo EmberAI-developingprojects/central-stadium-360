@@ -125,6 +125,15 @@ export function requireAdmin(
   return next();
 }
 
+/** The sled desk: its own role, rink staff, or an admin. */
+export function requireSledStaff(
+  c: Context<AuthEnv>,
+  next: Next,
+): Response | Promise<void> {
+  if (c.get("user")?.role === "sled") return next();
+  return requireStaff(c, next);
+}
+
 /** Rink staff: the scanner role, or an admin. */
 export function requireStaff(
   c: Context<AuthEnv>,

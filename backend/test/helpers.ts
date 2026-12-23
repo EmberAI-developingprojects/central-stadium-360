@@ -198,7 +198,7 @@ let phoneSeq = 0;
 
 /** A confirmed account with the given role and a live session. */
 export async function makeUser(
-  role: "user" | "admin" | "scanner",
+  role: "user" | "admin" | "scanner" | "sled",
   password = "Passw0rd!",
 ): Promise<{ id: string; token: string; phone: string; password: string }> {
   const { getDb } = await import("../src/lib/db");

@@ -7,6 +7,7 @@ import type {
   RinkTicketView,
   TicketStatus,
 } from "@cs360/shared";
+import { RINK_PACKAGE } from "@cs360/shared";
 import { getDb } from "./db";
 import { getRinkTicket, maskPhone } from "./rink";
 import {
@@ -49,7 +50,7 @@ export async function getCashierInfo(): Promise<VenueResult<RinkCashierInfo>> {
   const d = getDb();
   if (!d) return NO_DB;
   const rink = await currentRink();
-  if (!rink) return { ok: true, data: { rink: null, sizes: [], min_hours: RINK_CASHIER_MIN_HOURS, max_hours: RINK_CASHIER_MAX_HOURS } };
+  if (!rink) return { ok: true, data: { rink: null, sizes: [], min_hours: RINK_CASHIER_MIN_HOURS, max_hours: RINK_CASHIER_MAX_HOURS, package: RINK_PACKAGE } };
   const { rows } = await d.query<{ id: string; name_mn: string; price: number; capacity: number; sold: number }>(
     `SELECT id, name_mn, price, capacity, sold FROM public.zones
       WHERE event_id = $1 AND capacity > 0`,
@@ -78,6 +79,7 @@ export async function getCashierInfo(): Promise<VenueResult<RinkCashierInfo>> {
       })),
       min_hours: RINK_CASHIER_MIN_HOURS,
       max_hours: RINK_CASHIER_MAX_HOURS,
+      package: RINK_PACKAGE,
     },
   };
 }
@@ -90,7 +92,7 @@ type SaleRow = {
   total: number;
   paid_at: string | null;
   buyer_phone: string | null;
-  items: { zone_name_mn: string; hours?: number; qty?: number }[];
+  items: { zone_name_mn: string; hours?: number; sled_hours?: number; qty?: number }[];
   channel: string;
   ebarimt_id: string | null;
   ebarimt_ddtd: string | null;
@@ -138,6 +140,7 @@ async function saleView(
     cash_amount: row.cash_amount ?? 0,
     size: item?.zone_name_mn ?? "",
     hours: item?.hours ?? 1,
+    package: !!item?.sled_hours,
     qty: item?.qty ?? 1,
     qr_text: row.status === "pending" ? qr.qr_text ?? null : null,
     urls: row.status === "pending" ? qr.urls ?? [] : [],
@@ -174,7 +177,7 @@ export async function createCashierSale(
       method: input.method,
       buyer_phone: input.phone,
     },
-    { channel: "cashier", soldBy: staffId, hours: input.hours, cashAmount: input.cash_amount },
+    { channel: "cashier", soldBy: staffId, hours: input.package ? RINK_PACKAGE.skate_hours : input.hours, rinkPackage: input.package, cashAmount: input.cash_amount },
   );
   if (!created.ok) return created;
   const orderId = created.data.order_id;

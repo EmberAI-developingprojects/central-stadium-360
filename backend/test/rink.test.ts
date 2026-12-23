@@ -1687,6 +1687,179 @@ describe("cashier", () => {
     assert.equal(await zoneSold(zone), sold);
   });
 
+  it("sells the sled + skating package: each half starts with its own scan", async () => {
+    const rink = await cashierRink();
+    const zone = zoneOf(rink, "38");
+    const day = async () => (await env.sql.query(`SELECT to_char((now() AT TIME ZONE 'Asia/Ulaanbaatar')::date, 'YYYY-MM-DD') AS d`)).rows[0].d;
+    const board = async () => (await call(app, "GET", "/scanner/board", { token: scanner.token })).json.data.rows.map((r: { number: string }) => r.number);
+    const get = async (code: string) => (await call(app, "GET", `/scanner/tickets/${code}`, { token: scanner.token })).json.data;
+    const act = (path: string, body?: unknown) => call(app, "POST", path, { token: scanner.token, body: body ?? {} });
+    const mins = (iso: string) => Math.round((new Date(iso).getTime() - Date.now()) / 60_000);
+
+    const info = (await call(app, "GET", "/scanner/cashier", { token: scanner.token })).json.data;
+    assert.deepEqual([info.package.price, info.package.sled_hours, info.package.skate_hours], [20000, 1, 2]);
+
+    const lines: string[] = [];
+    const log = console.log;
+    console.log = (...a: unknown[]) => void lines.push(a.join(" "));
+    let res;
+    try {
+      // `hours` is ignored: the package has its own.
+      res = await sell({ phone: "88335588", zone_id: zone, hours: 5, package: true, qty: 2, method: "card", cash_amount: 10000 });
+    } finally {
+      console.log = log;
+    }
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    const s = res.json.data;
+    assert.deepEqual([s.status, s.amount, s.cash_amount, s.package, s.hours, s.tickets.length], ["paid", 40000, 10000, true, 2, 2]);
+    assert.equal(await zoneSold(zone), 2, "the skates are kept from the sale on");
+    const [a, b] = s.tickets;
+    assert.deepEqual([a.status, a.package, a.ends_at, a.sled_ends_at, a.duration_minutes], ["valid", true, null, null, 120]);
+    const sms = lines.filter((l) => l.startsWith("[sms:dev]") && l.includes("88335588"));
+    assert.equal(sms.length, 1, lines.join("\n"));
+    assert.ok(sms[0].includes(`${a.number}, ${b.number}`) && /уншуулахад цаг тань эхэлнэ/.test(sms[0]), sms[0]);
+
+    // Not started: on no board, and "Буцааж өгсөн" cannot lose the skating.
+    assert.ok(!(await board()).includes(a.number));
+    const live = (await call(app, "GET", "/scanner/cashier/live", { token: scanner.token })).json.data.tickets;
+    assert.ok(live.find((t: { code: string }) => t.code === a.code)?.package);
+    const back = await act(`/scanner/tickets/${a.code}/return`);
+    assert.deepEqual([back.status, back.json.error], [409, "package_not_started"]);
+
+    // The sled desk: its own role, which gets nowhere else.
+    const sledUser = await makeUser("sled");
+    const sled = (method: string, path: string, token = sledUser.token) => call(app, method, `/scanner/sled${path}`, { token });
+    for (const [m, p] of [["GET", "/scanner/cashier"], ["GET", "/scanner/cashier/live"], ["GET", `/scanner/tickets/${a.code}`], ["GET", "/scanner/board"], ["GET", "/admin/rink/live"]]) {
+      assert.equal((await call(app, m, p, { token: sledUser.token })).status, 403, p);
+    }
+    assert.equal((await call(app, "POST", "/scanner/scan", { token: sledUser.token, body: { code: a.code } })).status, 403);
+    assert.equal((await sled("GET", "/live", customer.token)).status, 403);
+    assert.equal((await sled("GET", "/live", scanner.token)).status, 200);
+    const codes = async (k: "out" | "waiting") => (await sled("GET", "/live")).json.data[k].map((t: { code: string }) => t.code);
+    assert.ok((await codes("waiting")).includes(a.code) && !(await codes("out")).includes(a.code));
+    assert.deepEqual(Object.keys((await sled("GET", `/tickets/${a.code}`)).json.data).sort(), ["code", "ends_at", "minutes", "number", "phone", "returned_at", "state"], "nothing but the sled");
+    assert.equal((await sled("POST", `/tickets/${a.code}/return`)).json.error, "sled_not_out");
+
+    const out = (await sled("POST", `/tickets/${a.code}/give`)).json.data;
+    assert.deepEqual([out.state, mins(out.ends_at)], ["out", 60]);
+    await env.sql.query(`UPDATE public.venue_tickets SET sled_ends_at = now() + interval '30 minutes' WHERE code = $1`, [a.code]);
+    assert.equal(mins((await sled("POST", `/tickets/${a.code}/give`)).json.data.ends_at), 30, "the hour starts once");
+    assert.ok((await codes("out")).includes(a.code));
+    assert.ok(!(await board()).includes(a.number), "a sled is never on the LED");
+    assert.equal((await get(a.code)).status, "valid", "the skating has not started");
+    assert.equal((await sled("POST", `/tickets/${a.code}/return`)).json.data.state, "returned");
+    assert.equal((await sled("POST", `/tickets/${a.code}/give`)).json.data.state, "returned", "one sled per ticket");
+    assert.ok(!(await codes("out")).includes(a.code) && !(await codes("waiting")).includes(a.code));
+    // The other one keeps its sled past the hour, and still gets its skating.
+    await sled("POST", `/tickets/${b.code}/give`);
+    await env.sql.query(`UPDATE public.venue_tickets SET sled_ends_at = now() - interval '20 minutes' WHERE code = $1`, [b.code]);
+    assert.ok((await codes("out")).includes(b.code));
+
+    // Scanned at the rink: a full 2 hours from now.
+    const scan = await act("/scanner/scan", { code: a.code });
+    assert.equal(scan.json.data.verdict, "started");
+    assert.equal(mins(scan.json.data.ticket.ends_at), 120);
+    assert.ok((await board()).includes(a.number));
+    assert.ok(!(await board()).includes(b.number));
+    assert.equal((await act("/scanner/scan", { code: a.code })).json.data.verdict, "just_started", "the 2 hours start once");
+
+    // Used in part: no whole refund, for the one skating or the one whose sled went out.
+    for (const t of [a, b]) {
+      const r = await act("/scanner/cashier/refund", { code: t.code });
+      assert.deepEqual([r.status, r.json.error], [409, "refund_sled_used"]);
+    }
+    await act(`/scanner/tickets/${a.code}/return`);
+    assert.equal((await get(a.code)).status, "done");
+    assert.equal(await zoneSold(zone), 1);
+
+    // A fresh one is refunded whole; Excel tells packages apart.
+    const c = (await sell({ phone: "88335588", zone_id: zone, hours: 2, package: true, method: "cash" })).json.data.ticket;
+    assert.equal((await act("/scanner/cashier/refund", { code: c.code })).json.data.amount, 20000);
+    assert.equal((await sled("POST", `/tickets/${c.code}/give`)).json.error, "sled_void", "refunded: no sled");
+    const d = await day();
+    const file = (await call(app, "GET", `/admin/rink/export?from=${d}&to=${d}`, { token: admin.token })).json.data;
+    const row = file.rows.find((r: { code: string }) => r.code === a.code);
+    assert.deepEqual([row.package, row.price, row.hours, row.cash_part], [true, 20000, 2, 5000]);
+    assert.equal(file.refunds.find((r: { code: string }) => r.code === c.code).package, true);
+    const plain = (await sell({ phone: "88335588", zone_id: zone, hours: 2, method: "cash" })).json.data;
+    assert.deepEqual([plain.package, plain.amount, plain.ticket.status, plain.ticket.sled_ends_at], [false, 15000, "active", null]);
+    assert.equal((await sled("GET", `/tickets/${plain.ticket.code}`)).json.error, "no_sled");
+
+  });
+
+  it("sells the package at the kiosk, next to plain hours of the same size", async () => {
+    const rink = await cashierRink();
+    const zone = zoneOf(rink, "38");
+    const listed = (await call(app, "GET", "/kiosk/events", { kiosk: true })).json.data.find((e: { id: string }) => e.id === rink.id);
+    assert.deepEqual(listed.rink_package, { price: 20000, sled_hours: 1, skate_hours: 2 });
+
+    const lines: string[] = [];
+    const log = console.log;
+    console.log = (...a: unknown[]) => void lines.push(a.join(" "));
+    let order, paid;
+    try {
+      // The same size as plain 2 hours, and twice as a package (its `hours` is ignored).
+      order = await call(app, "POST", "/kiosk/orders", {
+        kiosk: true,
+        body: {
+          event_id: rink.id,
+          items: [{ zone_id: zone, qty: 1, hours: 2 }, { zone_id: zone, qty: 2, hours: 5, package: true }],
+          method: "card",
+          buyer_phone: "99112277",
+        },
+      });
+      assert.equal(order.status, 200, JSON.stringify(order.json));
+      assert.equal(order.json.data.total, 15000 + 2 * 20000);
+      paid = await call(app, "POST", `/kiosk/orders/${order.json.data.order_id}/card-result`, { kiosk: true, body: { approved: true } });
+    } finally {
+      console.log = log;
+    }
+    assert.ok(!lines.some((l) => l.includes("99112277")), "the kiosk sends no SMS at the sale");
+
+    type Out = { code: string; number?: string; ends_at?: string | null; package?: boolean };
+    const status = await call(app, "GET", `/kiosk/orders/${order.json.data.order_id}/status`, { kiosk: true });
+    for (const view of [paid.json.data.tickets, status.json.data.tickets] as Out[][]) {
+      assert.equal(view.length, 3);
+      assert.ok(view.every((t) => /^\d{3}$/.test(t.number ?? "")), "every ticket has its number, packages too");
+      assert.deepEqual(view.map((t) => [t.package === true, !!t.ends_at]).sort(), [[false, true], [true, false], [true, false]]);
+    }
+    const tickets = paid.json.data.tickets as Out[];
+    const plain = tickets.find((t) => !t.package)!;
+    const [a, b] = tickets.filter((t) => t.package);
+
+    const jobs = await call(app, "GET", "/kiosk/print-jobs", { kiosk: true });
+    const job = jobs.json.data.find((j: { order_id: string }) => j.order_id === order.json.data.order_id);
+    const printed = (code: string) => {
+      const t = job.tickets.find((x: Out) => x.code === code);
+      return [t.unit_price, t.duration_minutes, t.sled_minutes, !!t.ends_at];
+    };
+    assert.deepEqual(printed(plain.code), [15000, 120, null, true]);
+    assert.deepEqual(printed(a.code), [20000, 120, 60, false]);
+    assert.deepEqual(job.items.map((i: { sled_hours?: number; hours: number }) => [i.hours, i.sled_hours ?? null]), [[2, null], [2, 1]]);
+
+    // Only the plain one is on the board; the admin names the kiosk.
+    const board = (await call(app, "GET", "/scanner/board", { token: scanner.token })).json.data.rows.map((r: { number: string }) => r.number);
+    assert.ok(board.includes(plain.number) && !board.includes(a.number));
+    const live = (await call(app, "GET", "/admin/rink/live", { token: admin.token })).json.data;
+    const seen = [...live.active, ...live.waiting].filter((s: Out) => tickets.some((t) => t.code === s.code));
+    assert.deepEqual(seen.map((s: { channel: string }) => s.channel), ["kiosk", "kiosk", "kiosk"]);
+
+    // The sled desk and the rink take it like the Касс's.
+    const given = await call(app, "POST", `/scanner/sled/tickets/${a.code}/give`, { token: scanner.token, body: {} });
+    assert.equal(given.json.data?.state, "out", JSON.stringify(given.json));
+    assert.equal((await scan(a.code)).json.data.verdict, "started");
+
+    // Each ticket gives back its own price, and the Excel prices them so.
+    const back = async (code: string) => (await call(app, "POST", "/scanner/cashier/refund", { token: scanner.token, body: { code } })).json;
+    assert.equal((await back(a.code)).error, "refund_sled_used");
+    const d = (await env.sql.query(`SELECT to_char((now() AT TIME ZONE 'Asia/Ulaanbaatar')::date, 'YYYY-MM-DD') AS d`)).rows[0].d;
+    const rows = (await call(app, "GET", `/admin/rink/export?from=${d}&to=${d}`, { token: admin.token })).json.data.rows;
+    const priced = tickets.map((t) => rows.find((r: Out) => r.code === t.code)).map((r) => [r.package, r.price]);
+    assert.deepEqual(priced.sort(), [[false, 15000], [true, 20000], [true, 20000]]);
+    assert.equal((await back(b.code)).data.amount, 20000);
+    assert.equal((await back(plain.code)).data.amount, 15000);
+  });
+
   describe("refund by the day's number", () => {
     const find = (n: string | number, token = scanner.token) =>
       call(app, "GET", `/scanner/cashier/refund/${Number(n)}`, { token });
@@ -2145,6 +2318,12 @@ describe("match tickets are unchanged", () => {
     const list = await call(app, "GET", "/kiosk/events", { kiosk: true });
     const listed = (list.json.data as { id: string; kind: string }[]).find((e) => e.id === ev[0].id);
     assert.equal(listed?.kind, "event");
+    assert.equal((listed as { rink_package?: unknown }).rink_package, null);
+    const sledAtMatch = await call(app, "POST", "/kiosk/orders", {
+      kiosk: true,
+      body: { event_id: ev[0].id, items: [{ zone_id: z[0].id, qty: 1, package: true }], method: "card" },
+    });
+    assert.deepEqual([sledAtMatch.status, sledAtMatch.json.error], [400, "invalid_input"]);
 
     const order = await call(app, "POST", "/kiosk/orders", {
       kiosk: true,

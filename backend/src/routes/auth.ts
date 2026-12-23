@@ -238,7 +238,7 @@ async function loadProfile(db: Db, userId: string): Promise<Profile | null> {
 
 function roleOf(profile: Profile | null): UserRole {
   const role = profile?.role;
-  return role === "admin" || role === "scanner" ? role : "user";
+  return role === "admin" || role === "scanner" || role === "sled" ? role : "user";
 }
 
 function sessionPayload(

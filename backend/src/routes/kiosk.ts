@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
+import { RINK_PACKAGE } from "@cs360/shared";
 import type {
   DbVenueOrder,
   KioskEvent,
@@ -25,13 +26,19 @@ import { withChannelFallback } from "../lib/event-channels";
 import { dayNumberLabel, expireStaleRinkTickets } from "../lib/rink";
 import { RINK_CASHIER_MAX_HOURS, RINK_CASHIER_MIN_HOURS } from "../lib/rink-cashier";
 
-/** A ticket's price: its order line, matched by size and (rink) hours. */
+/** A ticket's price: its order line, matched by size, (rink) hours and package. */
 function ticketPrice(
   items: VenueOrderItem[],
-  t: { zone_id: string; duration_minutes: number | null },
+  t: { zone_id: string; duration_minutes: number | null; sled_minutes: number | null },
 ): number | null {
   const line =
-    items.find((i) => i.zone_id === t.zone_id && i.hours != null && i.hours * 60 === t.duration_minutes) ??
+    items.find(
+      (i) =>
+        i.zone_id === t.zone_id &&
+        i.hours != null &&
+        i.hours * 60 === t.duration_minutes &&
+        (i.sled_hours != null) === (t.sled_minutes != null),
+    ) ??
     items.find((i) => i.zone_id === t.zone_id);
   return line?.unit_price ?? null;
 }
@@ -121,6 +128,10 @@ kiosk.get("/events", async (c) => {
       zones,
       kind: e.kind ?? "event",
       rink_duration_minutes: e.rink_duration_minutes ?? null,
+      rink_package:
+        e.kind === "rink"
+          ? { price: RINK_PACKAGE.price, sled_hours: RINK_PACKAGE.sled_hours, skate_hours: RINK_PACKAGE.skate_hours }
+          : null,
     };
   });
   return c.json({ ok: true, data: events } as const);
@@ -212,12 +223,13 @@ kiosk.get("/print-jobs", async (c) => {
     day_no: number | null;
     ends_at: string | null;
     duration_minutes: number | null;
+    sled_minutes: number | null;
   };
   const byOrder = new Map<string, PrintTicket[]>();
   if (orders.length > 0) {
     const { data: tix, error: tErr } = await admin
       .from("venue_tickets")
-      .select("order_id,code,zone_id,day_no,ends_at,duration_minutes")
+      .select("order_id,code,zone_id,day_no,ends_at,duration_minutes,sled_minutes")
       .in(
         "order_id",
         orders.map((o) => o.id),
@@ -235,6 +247,7 @@ kiosk.get("/print-jobs", async (c) => {
         day_no: t.day_no,
         ends_at: t.ends_at,
         duration_minutes: t.duration_minutes,
+        sled_minutes: t.sled_minutes,
       });
       list.sort((x, y) => (x.day_no ?? 0) - (y.day_no ?? 0));
       byOrder.set(t.order_id, list);
@@ -279,6 +292,8 @@ kiosk.get("/print-jobs", async (c) => {
         ends_at: t.ends_at ? new Date(t.ends_at).toISOString() : null,
         // Rink: this ticket's own time and price (a kiosk cart can mix hours).
         duration_minutes: t.duration_minutes,
+        // Rink package: the sled's time; neither half has started yet.
+        sled_minutes: t.sled_minutes,
         unit_price: ticketPrice(o.items ?? [], t),
       })),
     };
@@ -295,6 +310,8 @@ const createOrderSchema = z.object({
         qty: z.number().int().positive().max(20),
         // Rink: hours for this line, as the cashier sells them.
         hours: z.number().int().min(RINK_CASHIER_MIN_HOURS).max(RINK_CASHIER_MAX_HOURS).optional(),
+        // Rink: the sled + skating package; it has its own hours and price.
+        package: z.boolean().optional(),
       }),
     )
     .min(1),

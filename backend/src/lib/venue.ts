@@ -11,7 +11,7 @@ import type {
   VenueOrderItem,
   VenueTicketStatus,
 } from "@cs360/shared";
-import { rinkHoursPrice } from "@cs360/shared";
+import { RINK_PACKAGE, rinkHoursPrice } from "@cs360/shared";
 import { getDb } from "./db";
 import {
   cancelInvoice,
@@ -79,6 +79,8 @@ export interface SaleOptions {
   hours?: number;
   /** Касс mixed payment: taken in cash; the rest by card (POS) or QPay. */
   cashAmount?: number;
+  /** The whole sale is the sled + skating package (the kiosk says it per line). */
+  rinkPackage?: boolean;
 }
 
 export async function createKioskOrder(
@@ -124,9 +126,11 @@ export async function createKioskOrder(
   // for the whole sale); the size's price is then per hour. An old kiosk that
   // sends no hours sells the rink's set time at the size's price.
   const isRink = event.kind === "rink";
+  // The sled + skating package has its own hours and price.
+  const isPackage = (i: KioskOrderItemInput): boolean => opts.rinkPackage === true || i.package === true;
   const hoursOf = (i: KioskOrderItemInput): number | null =>
-    isRink ? (i.hours ?? opts.hours ?? null) : null;
-  if (!isRink && (opts.hours || items.some((i) => i.hours))) {
+    !isRink ? null : isPackage(i) ? RINK_PACKAGE.skate_hours : (i.hours ?? opts.hours ?? null);
+  if (!isRink && (opts.hours || items.some((i) => i.hours || isPackage(i)))) {
     return { ok: false, error: "invalid_input", status: 400 };
   }
   // Cash and bank transfers are taken by the cashier only.
@@ -164,14 +168,16 @@ export async function createKioskOrder(
   const orderItems: VenueOrderItem[] = items.map((i) => {
     const z = zones.get(i.zone_id)!;
     const hours = hoursOf(i);
+    const sled = isPackage(i);
     return {
       zone_id: z.id,
       zone_name_mn: z.name_mn,
       zone_name_en: z.name_en,
       qty: i.qty,
       // The size's price is for the rink's set time; hours are priced pro rata.
-      unit_price: hours ? rinkHoursPrice(z.price, hours, event.rink_duration_minutes) : z.price,
+      unit_price: sled ? RINK_PACKAGE.price : hours ? rinkHoursPrice(z.price, hours, event.rink_duration_minutes) : z.price,
       ...(hours ? { hours } : {}),
+      ...(sled ? { sled_hours: RINK_PACKAGE.sled_hours } : {}),
     };
   });
   const total = orderItems.reduce((s, it) => s + it.qty * it.unit_price, 0);
@@ -223,6 +229,7 @@ export async function createKioskOrder(
     const rinkHours = isRink && orderItems.some((it) => it.hours);
     // What the customer reads in their bank app: no event name for the rink cashier.
     const rinkLabel = (it: VenueOrderItem) =>
+      it.sled_hours ? `${RINK_PACKAGE.name}, размер ${it.zone_name_mn}` :
       `Мөсөн гулгуур, размер ${it.zone_name_mn}${it.hours ? `, ${it.hours} цаг` : ""}`;
     const invoice = await createInvoice({
       senderInvoiceNo: orderId,
@@ -388,7 +395,7 @@ async function settleOrder(order: DbVenueOrder): Promise<KioskOrderStatus> {
   }
 
   const out: KioskTicketOut[] = [];
-  const rows: { order_id: string; zone_id: string; code: string; duration_minutes?: number }[] = [];
+  const rows: { order_id: string; zone_id: string; code: string; duration_minutes?: number; sled_minutes?: number }[] = [];
   for (const it of order.items) {
     for (let n = 0; n < it.qty; n++) {
       const code = ticketCode();
@@ -398,11 +405,13 @@ async function settleOrder(order: DbVenueOrder): Promise<KioskOrderStatus> {
         zone_id: it.zone_id,
         code,
         ...(it.hours ? { duration_minutes: it.hours * 60 } : {}),
+        ...(it.sled_hours ? { sled_minutes: it.sled_hours * 60 } : {}),
       });
       out.push({
         code,
         zone_name_mn: it.zone_name_mn,
         zone_name_en: it.zone_name_en,
+        ...(it.sled_hours ? { package: true } : {}),
       });
     }
   }
@@ -552,7 +561,7 @@ async function loadOrderView(order: DbVenueOrder): Promise<KioskOrderStatus> {
   const admin = getDb()!;
   const { data: tickets } = await admin
     .from("venue_tickets")
-    .select("code,zone_id,day_no,ends_at")
+    .select("code,zone_id,day_no,ends_at,sled_minutes")
     .eq("order_id", order.id);
   const names = new Map(order.items.map((it) => [it.zone_id, it] as const));
   const out: KioskTicketOut[] = (tickets ?? []).map((t) => {
@@ -563,6 +572,7 @@ async function loadOrderView(order: DbVenueOrder): Promise<KioskOrderStatus> {
       zone_name_en: it?.zone_name_en ?? "",
       ...(t.day_no != null ? { number: dayNumberLabel(t.day_no) } : {}),
       ...(t.ends_at ? { ends_at: new Date(t.ends_at).toISOString() } : {}),
+      ...(t.sled_minutes != null ? { package: true } : {}),
     };
   });
   // Rink tickets in number order, as they were printed.
